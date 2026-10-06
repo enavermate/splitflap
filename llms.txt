@@ -1,0 +1,44 @@
+# splitflap
+
+> Split-flap departure-board text for the web: every letter rolls, flips or flickers into place. npm package `@enavermate/splitflap` (https://github.com/enavermate/splitflap): a React component, a `<split-flap>` custom element for HTML, Vue, Svelte and Angular, and a framework-free canvas player. No dependencies; React 18+ is an optional peer. The same board as react-native-splitflap (React Native) and SplitflapKit (Swift).
+
+**Install.** `npm install @enavermate/splitflap`.
+
+**Use (React).**
+
+```tsx
+import { Splitflap } from '@enavermate/splitflap/react';
+
+<Splitflap text={gate} transition="flip" style={{ font: '700 32px monospace' }} />
+```
+
+**Use (HTML / any framework).** `import '@enavermate/splitflap/element'` once, then `<split-flap text="GATE A3" transition="flip"></split-flap>`; change the `text` attribute or property to animate.
+
+**Use (no framework).** `const board = new SplitflapBoard(el, { text: 'MADRID' }); board.update({ text: 'LISBOA' })` from `@enavermate/splitflap`.
+
+**Options** (React props = player options; element attributes in kebab-case):
+
+- `text` — the only required one
+- `transition`: `reel` (default), `roll`, `flip`, `scramble`; `surfaceColor` = the colour under the text for flip's flaps (default: the first opaque ancestor background)
+- `cellWidth`: `natural` (reel and roll only) or `uniform`; without it reel/roll reflow like text and flip/scramble keep each letter near its own width
+- `direction` (reel, roll): `random`, `auto`, `up`, `down`
+- `duration` (650 ms; flip takes 1.6×), `stagger` (40 ms), `staggerOrder`: `ltr`, `rtl`, `random`
+- `alphabet`: `auto`, a script name (`greek`), `{ letters: '…' }`
+- `loading` + `loadingLength` (`6` or `{ min, max }`): random words until loading turns false
+- `seed`, `contentKey`, `animateOnMount`, `reduceMotion` (`system` follows prefers-reduced-motion), `tabularDigits` (on)
+- `onTransitionStart({ text })`, `onTransitionEnd({ text, interrupted })`; the element fires `splitflap-transition-start` / `splitflap-transition-end` events
+
+**Styling.** Font, size, weight, colour, line height and letter spacing come from the element's CSS. Call `refresh()` after a style change the board cannot observe.
+
+**Rendering.** A canvas inside the host element, hidden from assistive technology; the text stays in the DOM. On a server and in jsdom/happy-dom (no canvas) it renders plain text.
+
+**Scripts.** Latin, Cyrillic, Greek, Armenian, Georgian, the Indic and Southeast Asian scripts, kana and many numeral systems roll through their own alphabets; anything else (CJK, Hangul, symbols) changes in one step. Right-to-left scripts are not supported.
+
+**Planner.** `createBoard`, `planTransition`, `loadingPlan` (also from `@enavermate/splitflap/planner`, no DOM) return each cell's path and timing as plain data.
+
+## Docs
+
+- [README](https://github.com/enavermate/splitflap/blob/master/README.md): the full API
+- [Live demo](https://enavermate.github.io/splitflap/)
+- [react-native-splitflap](https://github.com/enavermate/react-native-splitflap): the same board for React Native and Expo
+- [SplitflapKit](https://github.com/enavermate/SplitflapKit): the same board for SwiftUI and UIKit

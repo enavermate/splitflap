@@ -1,0 +1,41 @@
+{
+  "repo_notes": [
+    {
+      "content": "Web library @enavermate/splitflap (repository name splitflap). This repository holds the package as published to npm: dist/ is the built package (ESM and CommonJS with type declarations) for the entries index, planner, element and react; demo/ is the built live demo served on GitHub Pages. The planner is shared with react-native-splitflap and SplitflapKit. README.md is the authoritative API reference; llms.txt is a short summary."
+    }
+  ],
+  "pages": [
+    {
+      "title": "Overview and installation",
+      "purpose": "What the board does, the three entry points (react, element, player), browser and server rendering support"
+    },
+    {
+      "title": "React component",
+      "purpose": "Every <Splitflap> prop, styling with CSS, events, server rendering and tests",
+      "parent": "Overview and installation"
+    },
+    {
+      "title": "Custom element",
+      "purpose": "<split-flap> attributes and properties, its own text, events, use from Vue, Svelte, Angular and HTML",
+      "parent": "Overview and installation"
+    },
+    {
+      "title": "Transitions and cell width",
+      "purpose": "flip, reel, roll and scramble; surfaceColor; natural and uniform cells; tabular digits; direction",
+      "parent": "Overview and installation"
+    },
+    {
+      "title": "Scripts and alphabets",
+      "purpose": "Per-script alphabets, grapheme cells (emoji, flags, Indic syllables), custom alphabets, the right-to-left limitation"
+    },
+    {
+      "title": "Planner",
+      "purpose": "createBoard, planTransition and loadingPlan; Plan and CellPlan shapes; retargeting mid-flight; the golden contract shared with React Native and Swift"
+    },
+    {
+      "title": "Canvas player",
+      "purpose": "How SplitflapBoard replays a plan frame by frame: drum, flip and scramble renderers, the mask, flap perspective in strips, widths, truncation, accessibility",
+      "parent": "Planner"
+    }
+  ]
+}

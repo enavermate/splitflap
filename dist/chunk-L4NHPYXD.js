@@ -1,0 +1,1276 @@
+import {
+  createBoard,
+  ease,
+  loadingPlan,
+  planTransition,
+  splitGlyphs,
+  widthGlyphs
+} from "./chunk-6QR3BTCU.js";
+
+// src/player/atlas.ts
+var PAGE = 2048;
+var MAX_PAGES = 4;
+var Atlas = class {
+  constructor(doc) {
+    this.doc = doc;
+  }
+  doc;
+  pages = [];
+  tiles = /* @__PURE__ */ new Map();
+  shelfX = 0;
+  shelfY = 0;
+  shelfHeight = 0;
+  tile(key, width, height, paint) {
+    const found = this.tiles.get(key);
+    if (found) return found;
+    if (width > PAGE || height > PAGE) {
+      const canvas2 = this.doc.createElement("canvas");
+      canvas2.width = width;
+      canvas2.height = height;
+      paint(canvas2.getContext("2d"));
+      const tile2 = { canvas: canvas2, x: 0, y: 0, width, height };
+      this.tiles.set(key, tile2);
+      return tile2;
+    }
+    if (this.shelfX + width > PAGE) {
+      this.shelfX = 0;
+      this.shelfY += this.shelfHeight + 1;
+      this.shelfHeight = 0;
+    }
+    if (!this.pages.length || this.shelfY + height > PAGE) this.newPage();
+    const canvas = this.pages[this.pages.length - 1];
+    const tile = { canvas, x: this.shelfX, y: this.shelfY, width, height };
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.translate(tile.x, tile.y);
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.clip();
+    paint(ctx);
+    ctx.restore();
+    this.shelfX += width + 1;
+    this.shelfHeight = Math.max(this.shelfHeight, height);
+    this.tiles.set(key, tile);
+    return tile;
+  }
+  newPage() {
+    if (this.pages.length >= MAX_PAGES) {
+      this.pages = [];
+      this.tiles.clear();
+    }
+    const canvas = this.doc.createElement("canvas");
+    canvas.width = PAGE;
+    canvas.height = PAGE;
+    this.pages.push(canvas);
+    this.shelfX = 0;
+    this.shelfY = 0;
+    this.shelfHeight = 0;
+  }
+};
+var atlases = /* @__PURE__ */ new WeakMap();
+function atlasFor(doc) {
+  let atlas = atlases.get(doc);
+  if (!atlas) {
+    atlas = new Atlas(doc);
+    atlases.set(doc, atlas);
+  }
+  return atlas;
+}
+
+// src/player/measure.ts
+function widthTiers(alphabet, single) {
+  if (alphabet.length === 0) return [];
+  const sorted = [...alphabet].sort((a, b) => a - b);
+  if (single) {
+    return [{ limit: Infinity, width: Math.ceil(sorted[sorted.length - 1]) }];
+  }
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const narrowLimit = median * 0.75;
+  const wideLimit = median * 1.25;
+  let narrow = 0;
+  let regular = 0;
+  let wide = 0;
+  for (const width of sorted) {
+    if (width <= narrowLimit) narrow = Math.max(narrow, width);
+    else if (width < wideLimit) regular = Math.max(regular, width);
+    else wide = Math.max(wide, width);
+  }
+  const tiers = [];
+  if (narrow > 0) tiers.push({ limit: narrowLimit, width: Math.ceil(narrow) });
+  if (regular > 0) tiers.push({ limit: wideLimit, width: Math.ceil(regular) });
+  if (wide > 0) tiers.push({ limit: Infinity, width: Math.ceil(wide) });
+  return tiers;
+}
+function tierWidth(tiers, width) {
+  for (const tier of tiers) {
+    if (width <= tier.limit) return Math.max(tier.width, Math.ceil(width));
+  }
+  return Math.ceil(width);
+}
+function cellWidths(own, mode, alphabet) {
+  let widths;
+  if (mode === "tiered" || mode === "uniform") {
+    const letters = mode === "uniform" ? [...alphabet(), ...own] : [...alphabet()];
+    const tiers = widthTiers(letters, mode === "uniform");
+    widths = own.map((w) => tierWidth(tiers, w));
+  } else {
+    widths = [...own];
+  }
+  return {
+    cellWidths: widths,
+    centred: mode === "tiered" || mode === "uniform",
+    total: widths.reduce((a, b) => a + b, 0)
+  };
+}
+function visibleCount(widths, glyphs, available, ellipsis) {
+  const total = widths.reduce((a, b) => a + b, 0);
+  if (!(available > 0) || total <= available + 0.5) return -1;
+  let fit = 0;
+  let used = 0;
+  while (fit < widths.length && used + widths[fit] + ellipsis <= available + 0.5) {
+    used += widths[fit];
+    fit++;
+  }
+  while (fit > 0 && glyphs[fit - 1] === " ") fit--;
+  return fit < glyphs.length ? fit : -1;
+}
+var DIGIT = /^\p{Nd}$/u;
+function isDigit(glyph) {
+  return DIGIT.test(glyph);
+}
+
+// src/player/options.ts
+var DEFAULT_CELL_WIDTH = {
+  flip: "tiered",
+  reel: "natural",
+  roll: "natural",
+  scramble: "tiered"
+};
+function resolveCellWidth(transition, requested) {
+  const fallback = DEFAULT_CELL_WIDTH[transition ?? "reel"];
+  if (requested === "uniform") return "uniform";
+  if (requested === "natural" && fallback === "natural") return "natural";
+  return fallback;
+}
+var DEFAULT_LOADING_LENGTH = 6;
+function planKey(o) {
+  return JSON.stringify([
+    o.text,
+    o.loading ?? false,
+    o.loadingLength,
+    o.contentKey,
+    o.transition,
+    o.duration,
+    o.stagger,
+    o.staggerOrder,
+    o.direction,
+    o.alphabet,
+    o.seed
+  ]);
+}
+function makePlan(board, o, now2, firstShow) {
+  if (o.loading) {
+    return loadingPlan(
+      o.loadingLength ?? (splitGlyphs(o.text).length || DEFAULT_LOADING_LENGTH),
+      o.seed ?? 1,
+      {
+        now: now2,
+        alphabet: o.alphabet,
+        text: o.text,
+        transition: o.transition,
+        exactLength: typeof o.loadingLength === "number"
+      }
+    );
+  }
+  return planTransition(board, {
+    text: o.text,
+    now: now2,
+    transition: o.transition,
+    duration: o.duration,
+    stagger: o.stagger,
+    staggerOrder: o.staggerOrder,
+    direction: o.direction,
+    alphabet: o.alphabet,
+    seed: o.seed,
+    instant: o.animateOnMount === false && firstShow
+  });
+}
+
+// src/player/timeline.ts
+var MASK_FADE = 0.16;
+var MASK_RAMP = 6;
+var MASK_LEVELS = 32;
+var WIDTH_WINDOW = 1.15;
+var FLIP_PERSPECTIVE = 220;
+var FLAP_FOLD = -1;
+var SCRAMBLE_DIM = 0.55;
+var SCRAMBLE_MAX_STEPS = 2e3;
+var DEFAULT_STEP_MS = 55;
+var ELLIPSIS = "\u2026";
+function rendererFor(transition) {
+  if (transition === "scramble") return "scramble";
+  if (transition === "flip") return "flip";
+  return "drum";
+}
+var clamp01 = (x) => Math.min(1, Math.max(0, x));
+function easeValue(easing, x) {
+  return ease[easing](clamp01(x));
+}
+function easeInverse(easing, p) {
+  const q = clamp01(p);
+  switch (easing) {
+    case "out":
+      return 1 - Math.cbrt(1 - q);
+    case "inOut":
+      return q < 0.5 ? Math.cbrt(q / 4) : 1 - Math.cbrt(2 * (1 - q)) / 2;
+    case "linear":
+      return q;
+  }
+}
+function glyphOf(cell, index) {
+  return cell.path[index] ?? "";
+}
+function progress(cell, t) {
+  const steps = cell.land;
+  if (steps <= 0 || cell.durationMs <= 0) return steps;
+  if (t <= cell.delayMs) return 0;
+  const x = (t - cell.delayMs) / cell.durationMs;
+  return x >= 1 ? steps : steps * easeValue(cell.easing, x);
+}
+function truncatePlan(plan, count, glyph) {
+  if (count <= 0 || count >= plan.cells.length) return plan;
+  const cells = plan.cells.slice(0, count);
+  const last = cells[count - 1];
+  const path = [...last.path];
+  path[last.land] = glyph;
+  cells[count - 1] = { ...last, to: glyph, path };
+  return { ...plan, cells };
+}
+function playWindow(plan, reduceMotion) {
+  if (reduceMotion) return 0;
+  let window = plan.totalMs;
+  if (window > 0) {
+    for (const cell of plan.cells) {
+      window = Math.max(window, cell.delayMs + cell.durationMs * WIDTH_WINDOW);
+    }
+  }
+  return window;
+}
+function isMoving(cell, window) {
+  return window > 0 && cell.land > 0 && cell.durationMs > 0;
+}
+function presented(width) {
+  return {
+    width,
+    glyphYs: /* @__PURE__ */ new Map(),
+    topAngle: NaN,
+    bottomAngle: NaN,
+    dimmed: false
+  };
+}
+function drumLayers(cell, t, h, resume) {
+  const steps = cell.land;
+  const s = progress(cell, t);
+  const k = Math.min(Math.floor(s), steps - 1);
+  const blend = k === 0 ? resume * (1 - Math.min(1, s)) : 0;
+  const layer = (isA) => {
+    const even = k % 2 === 0;
+    const glyph = isA === even ? k : k + 1;
+    return { glyph, y: cell.dir * (glyph - s) * h + blend };
+  };
+  return [layer(true), layer(false)];
+}
+function resumeOffset(cell, previous, h) {
+  const y = previous?.glyphYs.get(glyphOf(cell, 0));
+  return y !== void 0 && Math.abs(y) < h ? y : 0;
+}
+function drumMask(layers, h) {
+  const rest = Math.min(...layers.map((l) => Math.abs(l.y))) / h;
+  return Math.min(1, rest * MASK_RAMP);
+}
+function flickerOf(cell, index) {
+  const to = glyphOf(cell, cell.land);
+  if (to === "" || cell.land === 0 || cell.durationMs <= 0) return [];
+  const letters = cell.letters ? splitGlyphs(cell.letters) : [to];
+  const stepMs = cell.stepMs ?? DEFAULT_STEP_MS;
+  const steps = Math.min(
+    SCRAMBLE_MAX_STEPS,
+    Math.ceil((cell.delayMs + cell.durationMs) / stepMs) + 1
+  );
+  let state = (2654435769 ^ Math.imul(index + 1, 2246822507)) >>> 0;
+  const out = [];
+  for (let i = 0; i < steps; i++) {
+    state = Math.imul(state, 1664525) + 1013904223 >>> 0;
+    out.push(letters[(state >>> 8) % letters.length]);
+  }
+  return out;
+}
+function scrambleFrame(cell, t, flicker, previous) {
+  const from = glyphOf(cell, 0);
+  const to = glyphOf(cell, cell.land);
+  const lock = cell.delayMs + cell.durationMs;
+  if (to === "") {
+    const alpha = t <= cell.delayMs ? 1 : Math.max(0, 1 - (t - cell.delayMs) / (lock - cell.delayMs));
+    return t < lock ? { glyph: from, alpha } : null;
+  }
+  const start = previous?.dimmed ? 0 : cell.delayMs;
+  if (t >= lock) return { glyph: to, alpha: 1 };
+  if (t < start) return { glyph: from, alpha: 1 };
+  const step = Math.floor((t - start) / (cell.stepMs ?? DEFAULT_STEP_MS));
+  return { glyph: flicker[step] ?? to, alpha: SCRAMBLE_DIM };
+}
+function isFlickering(cell, t, previous) {
+  const start = previous?.dimmed ? 0 : cell.delayMs;
+  return t >= start && t < cell.delayMs + cell.durationMs;
+}
+var pose = (top, bottom, flapTop, flapTopAngle, flapTopVisible, flapBottom, flapBottomAngle, flapBottomVisible) => ({
+  top,
+  bottom,
+  flapTop,
+  flapTopAngle,
+  flapTopVisible,
+  flapBottom,
+  flapBottomAngle,
+  flapBottomVisible
+});
+function flipPose(cell, t, previous) {
+  const steps = cell.land;
+  const folded = FLAP_FOLD * Math.PI / 2;
+  const raised = -FLAP_FOLD * Math.PI / 2;
+  const path0 = glyphOf(cell, 0);
+  const resumeTop = previous !== void 0 && !Number.isNaN(previous.topAngle) && previous.topGlyph === path0 && previous.topAngle * FLAP_FOLD > 0 && Math.abs(previous.topAngle) < Math.PI / 2;
+  const resumeBottom = previous !== void 0 && !resumeTop && !Number.isNaN(previous.bottomAngle) && previous.bottomGlyph === path0 && previous.bottomAngle * FLAP_FOLD < 0 && Math.abs(previous.bottomAngle) < Math.PI / 2;
+  const edge = (k2) => cell.delayMs + cell.durationMs * easeInverse(cell.easing, k2 / steps);
+  if (t < edge(0)) {
+    return pose(
+      resumeTop ? 1 : 0,
+      0,
+      0,
+      resumeTop ? previous.topAngle : 0,
+      resumeTop,
+      0,
+      resumeBottom ? previous.bottomAngle : raised,
+      resumeBottom
+    );
+  }
+  if (t >= cell.delayMs + cell.durationMs) {
+    return pose(steps, steps, 0, 0, false, 0, 0, false);
+  }
+  let k = 0;
+  while (k < steps - 1 && t >= edge(k + 1)) k++;
+  const from = edge(k);
+  const to = edge(k + 1);
+  const mid = (from + to) / 2;
+  const topStart = k === 0 && resumeTop ? previous.topAngle : 0;
+  if (t < mid) {
+    const f2 = (t - from) / (mid - from);
+    if (k === 0 && resumeBottom) {
+      const a = previous.bottomAngle;
+      return pose(
+        k + 1,
+        k,
+        k,
+        topStart + (folded - topStart) * f2,
+        true,
+        0,
+        a + (0 - a) * f2,
+        true
+      );
+    }
+    return pose(
+      k + 1,
+      k,
+      k,
+      topStart + (folded - topStart) * f2,
+      true,
+      k + 1,
+      raised,
+      false
+    );
+  }
+  const f = (t - mid) / (to - mid);
+  return pose(k + 1, k, k, 0, false, k + 1, raised + (0 - raised) * f, true);
+}
+function projectRow(y, h, angle, distance) {
+  const hinge = h / 2;
+  const r = y - hinge;
+  const ry = hinge + r * Math.cos(angle);
+  const z = r * Math.sin(angle);
+  const scale = distance / (distance - z);
+  const cy = h / 2;
+  return { y: cy + (ry - cy) * scale, scale };
+}
+function widthAt(w, i, t) {
+  const cell = w.plan.cells[i];
+  const start = w.startWidths[i] ?? 0;
+  const target = w.targetWidths[i] ?? 0;
+  if (w.plan.loop && w.loopWidth) {
+    const s = progress(cell, t);
+    const k = Math.min(Math.floor(s), cell.path.length - 1);
+    const here = w.loopWidth(glyphOf(cell, k), i);
+    if (k + 1 >= cell.path.length || s >= cell.land) return here;
+    const next = w.loopWidth(glyphOf(cell, k + 1), i);
+    return here + (next - here) * easeValue("inOut", s - k);
+  }
+  if (w.holdWidths) {
+    const hold = w.holdWidths[i] ?? target;
+    const begin = cell.delayMs;
+    const open = cell.durationMs / 6;
+    const land = begin + cell.durationMs;
+    const close = land + cell.durationMs * (WIDTH_WINDOW - 1);
+    if (t <= begin || cell.durationMs <= 0) return t <= begin ? start : target;
+    if (t < begin + open) {
+      return start + (hold - start) * easeValue("inOut", (t - begin) / open);
+    }
+    if (t < land) return hold;
+    if (t >= close) return target;
+    return hold + (target - hold) * easeValue("inOut", (t - land) / (close - land));
+  }
+  const span = cell.durationMs * WIDTH_WINDOW;
+  if (t < cell.delayMs) return start;
+  if (span <= 0 || t >= cell.delayMs + span) return target;
+  return start + (target - start) * easeValue("inOut", (t - cell.delayMs) / span);
+}
+
+// src/player/board.ts
+var FLAP_STRIP_PX = 6;
+var FLAP_STRIPS_MAX = 16;
+var BLEED = 0.3;
+var now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
+var advanceCaches = /* @__PURE__ */ new Map();
+var alphabetCaches = /* @__PURE__ */ new Map();
+var CACHE_LIMIT = 256;
+function cached(cache, key, make) {
+  let value = cache.get(key);
+  if (value === void 0) {
+    if (cache.size >= CACHE_LIMIT) cache.clear();
+    value = make();
+    cache.set(key, value);
+  }
+  return value;
+}
+function isOpaque(color) {
+  if (color === "transparent") return false;
+  const rgba = /^rgba\((?:[^,]+,){3}\s*([\d.]+)\s*\)$/.exec(color);
+  return !rgba || Number(rgba[1]) >= 1;
+}
+function canvasFont(ctx, styleWeightSize, family) {
+  for (const candidate of [
+    `${styleWeightSize} ${family}`,
+    `${styleWeightSize} ${family.replace(/-webkit-standard|-apple-system-body/g, "serif")}`,
+    `${styleWeightSize} serif`
+  ]) {
+    ctx.font = "1px serif";
+    ctx.font = candidate;
+    if (ctx.font !== "1px serif") return candidate;
+  }
+  return `${styleWeightSize} serif`;
+}
+function zeroOf(digit) {
+  const cp = digit.codePointAt(0);
+  let start = cp;
+  while (start > cp - 60 && isDigit(String.fromCodePoint(start - 1))) start--;
+  return start + 10 * Math.floor((cp - start) / 10);
+}
+var SplitflapBoard = class {
+  host;
+  canvas;
+  ctx;
+  label;
+  strut;
+  resizeObserver;
+  motionQuery;
+  restoreText;
+  options;
+  board = createBoard();
+  plannedKey = null;
+  plannedContentKey;
+  style = null;
+  cellWidth = "natural";
+  textGlyphs = [];
+  measured = { cellWidths: [], centred: false, total: 0 };
+  measuredKey = "";
+  visible = -1;
+  /** Width the host's container allows, or Infinity while the whole text fits. */
+  available = Infinity;
+  requestedWidth = -1;
+  observedHeight = -1;
+  resizeFrame = 0;
+  dpr = 1;
+  /** Transition of the last plan: the settled look of `flip` (tiles) outlives its plan. */
+  styleTransition = "roll";
+  /** Where each cell settled last, so the next plan widens or narrows it from there. */
+  modelWidths = [];
+  playback = null;
+  inFlightText = null;
+  generation = 0;
+  frame = 0;
+  destroyed = false;
+  /** No 2D canvas (jsdom, happy-dom): the host just shows the text, so tests of an app run. */
+  plain;
+  constructor(host, options) {
+    this.host = host;
+    this.options = options;
+    this.restoreText = host.textContent ?? "";
+    const doc = host.ownerDocument;
+    this.canvas = doc.createElement("canvas");
+    let context = null;
+    try {
+      context = this.canvas.getContext("2d");
+    } catch {
+    }
+    this.plain = context === null;
+    this.ctx = context;
+    this.strut = doc.createElement("span");
+    this.strut.setAttribute("aria-hidden", "true");
+    this.strut.textContent = "\u200B";
+    this.canvas.setAttribute("aria-hidden", "true");
+    Object.assign(this.canvas.style, {
+      position: "absolute",
+      pointerEvents: "none"
+    });
+    this.label = doc.createElement("span");
+    Object.assign(this.label.style, {
+      position: "absolute",
+      width: "1px",
+      height: "1px",
+      overflow: "hidden",
+      clipPath: "inset(50%)",
+      whiteSpace: "nowrap"
+    });
+    if (this.plain) {
+      this.resizeObserver = null;
+      this.motionQuery = null;
+      this.update(options);
+      return;
+    }
+    host.replaceChildren(this.strut, this.canvas, this.label);
+    Object.assign(host.style, {
+      display: "inline-block",
+      maxWidth: "100%",
+      whiteSpace: "nowrap",
+      verticalAlign: "baseline"
+    });
+    const view = doc.defaultView;
+    if (view && view.getComputedStyle(host).position === "static") {
+      host.style.position = "relative";
+    }
+    this.resizeObserver = typeof ResizeObserver === "undefined" ? null : (
+      // A resize can redraw the board and so resize it again: done in the callback, the browser
+      // reports a loop. The next frame sees the settled size.
+      new ResizeObserver(() => {
+        if (this.resizeFrame) return;
+        this.resizeFrame = requestAnimationFrame(() => {
+          this.resizeFrame = 0;
+          this.onResize();
+        });
+      })
+    );
+    this.resizeObserver?.observe(host);
+    this.motionQuery = view?.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
+    doc.fonts?.addEventListener("loadingdone", this.onFonts);
+    if (doc.fonts && doc.fonts.status !== "loaded") {
+      doc.fonts.ready.then(this.onFonts, () => {
+      });
+    }
+    if (doc.readyState !== "complete") {
+      view?.addEventListener("load", this.onFonts, { once: true });
+    }
+    this.update(options);
+  }
+  /** Applies new options: a new text plans a transition from what is on screen. */
+  update(options) {
+    if (this.destroyed) return;
+    this.options = options;
+    if (this.plain) {
+      if (this.host.textContent !== options.text) {
+        this.host.textContent = options.text;
+        this.finishInstantly(options.text);
+      }
+      return;
+    }
+    this.label.textContent = options.text;
+    const restyled = this.readStyle();
+    this.cellWidth = resolveCellWidth(options.transition, options.cellWidth);
+    this.textGlyphs = splitGlyphs(options.text);
+    const remeasured = this.remeasure();
+    const key = planKey(options);
+    if (key !== this.plannedKey) {
+      const firstShow = this.plannedKey === null || this.plannedContentKey !== options.contentKey;
+      this.plannedKey = key;
+      this.plannedContentKey = options.contentKey;
+      const startMs = this.now();
+      const result = makePlan(this.board, options, startMs, firstShow);
+      this.board = result.board;
+      this.styleTransition = result.plan.transition;
+      if (result.plan.v > 1 || result.plan.cells.length < this.textGlyphs.length) {
+        this.showTextInstantly(true);
+      } else {
+        this.playPlan(result.plan, startMs);
+      }
+    } else if (restyled || remeasured) {
+      this.restyled();
+    }
+  }
+  /** Re-reads the host's CSS: call after a class or font change the board cannot observe. */
+  refresh() {
+    if (this.destroyed || this.plain) return;
+    const restyled = this.readStyle();
+    if (this.remeasure() || restyled) this.restyled();
+  }
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.stopFrames();
+    this.interruptIfInFlight();
+    this.resizeObserver?.disconnect();
+    if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
+    this.host.ownerDocument.fonts?.removeEventListener(
+      "loadingdone",
+      this.onFonts
+    );
+    this.host.ownerDocument.defaultView?.removeEventListener(
+      "load",
+      this.onFonts
+    );
+    this.host.replaceChildren(this.options.text || this.restoreText);
+    this.host.style.width = "";
+  }
+  now() {
+    return (this.options.clock ?? now)();
+  }
+  onFonts = () => this.refresh();
+  // Style and measurement
+  readStyle() {
+    const view = this.host.ownerDocument.defaultView;
+    if (!view) return false;
+    const cs = view.getComputedStyle(this.host);
+    const font = canvasFont(
+      this.ctx,
+      `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize}`,
+      cs.fontFamily
+    );
+    const letterSpacing = cs.letterSpacing === "normal" ? "0px" : cs.letterSpacing;
+    const tabular = this.options.tabularDigits ?? !cs.fontVariantNumeric.includes("proportional-nums");
+    const ctx = this.ctx;
+    ctx.letterSpacing = letterSpacing;
+    this.appliedFont = "";
+    const metrics = ctx.measureText("H");
+    const size = parseFloat(cs.fontSize);
+    const fontAscent = metrics.fontBoundingBoxAscent ?? size * 0.9;
+    const fontDescent = metrics.fontBoundingBoxDescent ?? size * 0.25;
+    const contentHeight = fontAscent + fontDescent;
+    const lineHeight = cs.lineHeight === "normal" ? Math.ceil(contentHeight) : parseFloat(cs.lineHeight);
+    const ascent = (lineHeight - contentHeight) / 2 + fontAscent;
+    const key = `${font}\0${letterSpacing}\0${tabular}`;
+    const next = {
+      font,
+      color: cs.color,
+      letterSpacing,
+      tabular,
+      lineHeight,
+      ascent,
+      key
+    };
+    const previous = this.style;
+    this.style = next;
+    return previous === null || previous.key !== key || previous.color !== next.color || previous.lineHeight !== lineHeight;
+  }
+  /** The style key the canvas context holds now; a resize of the canvas resets the context. */
+  appliedFont = "";
+  masks = /* @__PURE__ */ new Map();
+  applyFont() {
+    const s = this.style;
+    if (this.appliedFont === s.key) return;
+    this.ctx.font = s.font;
+    this.ctx.letterSpacing = s.letterSpacing;
+    this.appliedFont = s.key;
+  }
+  /** A glyph's own advance in the board's font. */
+  advance(glyph) {
+    if (glyph === "") return 0;
+    const cache = cached(advanceCaches, this.style.key, () => /* @__PURE__ */ new Map());
+    let width = cache.get(glyph);
+    if (width === void 0) {
+      this.applyFont();
+      width = this.ctx.measureText(glyph).width;
+      cache.set(glyph, width);
+    }
+    return width;
+  }
+  /** The advance a glyph takes in a line: with tabular digits, every digit as wide as the widest. */
+  glyphWidth(glyph) {
+    if (this.style.tabular && isDigit(glyph)) {
+      const zero = zeroOf(glyph);
+      let widest = 0;
+      for (let d = 0; d < 10; d++) {
+        widest = Math.max(widest, this.advance(String.fromCodePoint(zero + d)));
+      }
+      return widest;
+    }
+    return this.advance(glyph);
+  }
+  alphabetWidths(text) {
+    const letters = widthGlyphs(text);
+    return cached(
+      alphabetCaches,
+      `${letters}\0${this.style.key}`,
+      () => splitGlyphs(letters).map((g) => this.glyphWidth(g))
+    );
+  }
+  remeasure() {
+    const text = this.options.text;
+    const key = `${text}\0${this.cellWidth}\0${this.style.key}`;
+    if (key === this.measuredKey) return false;
+    this.measuredKey = key;
+    this.measured = cellWidths(
+      this.textGlyphs.map((g) => this.glyphWidth(g)),
+      this.cellWidth,
+      () => this.alphabetWidths(text)
+    );
+    this.visible = this.visibleGlyphCount();
+    return true;
+  }
+  visibleGlyphCount() {
+    return visibleCount(
+      this.measured.cellWidths,
+      this.textGlyphs,
+      this.available,
+      this.advance(ELLIPSIS)
+    );
+  }
+  onResize() {
+    if (this.destroyed) return;
+    const { width, height } = this.host.getBoundingClientRect();
+    if (Math.abs(height - this.observedHeight) > 0.5) {
+      const first = this.observedHeight < 0;
+      this.observedHeight = height;
+      if (!first) {
+        this.refresh();
+        return;
+      }
+    }
+    if (width < this.requestedWidth - 0.5) this.available = width;
+    else if (this.requestedWidth >= this.measured.total - 0.5)
+      this.available = Infinity;
+    const visible = this.visibleGlyphCount();
+    if (visible !== this.visible) {
+      this.visible = visible;
+      this.restyled();
+    }
+  }
+  /** A new font, size or room: settled text shows at once, loading words start over. */
+  restyled() {
+    if (this.options.loading) {
+      const startMs = this.now();
+      const result = makePlan(this.board, this.options, startMs, false);
+      this.board = result.board;
+      this.playPlan(result.plan, startMs);
+    } else {
+      this.showTextInstantly(false);
+    }
+  }
+  // Settled layout
+  /** What the board shows at rest: the text, or the part that fits and «…». */
+  settledGlyphs() {
+    return this.visible >= 0 ? [...this.textGlyphs.slice(0, this.visible), ELLIPSIS] : this.textGlyphs;
+  }
+  /** Left edges of the settled glyphs plus the right edge of the last. */
+  settledEdges(glyphs) {
+    const edges = new Array(glyphs.length + 1).fill(0);
+    for (let i = 0; i < glyphs.length; i++) {
+      const own = this.visible >= 0 && i === this.visible ? this.advance(ELLIPSIS) : this.textGlyphWidth(glyphs[i], i);
+      edges[i + 1] = edges[i] + own;
+    }
+    return edges;
+  }
+  /** The measured width when the glyph is the text's own at that place; its advance otherwise. */
+  textGlyphWidth(glyph, index) {
+    if (glyph === "") return 0;
+    if (this.textGlyphs[index] === glyph && index < this.measured.cellWidths.length) {
+      return this.measured.cellWidths[index];
+    }
+    return this.glyphWidth(glyph);
+  }
+  // Playback
+  reduceMotion() {
+    const setting = this.options.reduceMotion ?? "system";
+    if (setting === "always") return true;
+    if (setting === "never") return false;
+    return this.motionQuery?.matches ?? false;
+  }
+  /** The final text with no motion: Reduce Motion, an unreadable plan, or a new font or size. */
+  showTextInstantly(notify) {
+    this.interruptIfInFlight();
+    this.stopFrames();
+    this.playback = null;
+    const settled = this.settledGlyphs();
+    const edges = this.settledEdges(settled);
+    this.modelWidths = settled.map((_, i) => edges[i + 1] - edges[i]);
+    this.render();
+    if (notify) this.finishInstantly(this.options.text);
+  }
+  playPlan(full, startMs) {
+    const renderer = rendererFor(full.transition);
+    const previous = this.playback;
+    const captured = previous && this.inFlightText !== null ? this.capturePresented(previous, renderer, startMs) : [];
+    this.interruptIfInFlight();
+    this.generation++;
+    const plan = this.visible >= 0 ? truncatePlan(full, this.visible + 1, ELLIPSIS) : full;
+    const settled = this.settledGlyphs();
+    const edges = this.settledEdges(settled);
+    const window = playWindow(plan, this.reduceMotion());
+    const settledWidth = (glyph, i) => settled[i] === glyph ? edges[i + 1] - edges[i] : glyph === "" ? 0 : this.glyphWidth(glyph);
+    const startWidths = plan.cells.map(
+      (_, i) => captured[i]?.width ?? this.modelWidths[i] ?? 0
+    );
+    const targetWidths = plan.cells.map(
+      (cell, i) => settledWidth(glyphOf(cell, cell.land), i)
+    );
+    let holdWidths = null;
+    if (this.cellWidth === "tiered") {
+      holdWidths = plan.cells.map(
+        (_, i) => Math.max(startWidths[i], targetWidths[i])
+      );
+    } else if (this.cellWidth === "uniform") {
+      holdWidths = plan.cells.map((cell, i) => {
+        const way = renderer === "scramble" ? [...cell.path, ...splitGlyphs(cell.letters ?? "")] : cell.path;
+        return way.reduce(
+          (widest, glyph) => Math.max(widest, this.glyphWidth(glyph)),
+          Math.max(startWidths[i], targetWidths[i])
+        );
+      });
+    }
+    let loopWidth;
+    if (plan.loop) {
+      const words = plan.cells.flatMap((c) => c.path).join("");
+      const tiers = this.measured.centred ? widthTiers(this.alphabetWidths(words), this.cellWidth === "uniform") : null;
+      loopWidth = (glyph) => {
+        if (glyph === "") return 0;
+        const own = this.glyphWidth(glyph);
+        return tiers ? tierWidth(tiers, own) : own;
+      };
+    }
+    this.stopFrames();
+    this.modelWidths = targetWidths;
+    const surface = renderer === "flip" || rendererFor(this.styleTransition) === "flip" ? this.surfaceColor() : "";
+    const next = {
+      plan,
+      startWidths,
+      targetWidths,
+      holdWidths,
+      loopWidth,
+      text: this.options.text,
+      renderer,
+      window,
+      startMs,
+      presented: plan.cells.map((_, i) => captured[i]),
+      flicker: plan.cells.map(
+        (cell, i) => renderer === "scramble" ? flickerOf(cell, i) : []
+      ),
+      surface
+    };
+    if (window > 0) {
+      this.playback = next;
+      this.inFlightText = next.text;
+      this.render();
+      this.startFrames();
+      this.emitStart(next.text);
+    } else {
+      this.playback = null;
+      this.render();
+      this.finishInstantly(next.text);
+    }
+  }
+  time(p, at) {
+    const elapsed = Math.max(0, at - p.startMs);
+    return p.plan.loop && p.window > 0 ? elapsed % p.window : Math.min(elapsed, p.window);
+  }
+  // Frames
+  startFrames() {
+    if (this.frame === 0 && typeof requestAnimationFrame !== "undefined") {
+      this.frame = requestAnimationFrame(this.onFrame);
+    }
+  }
+  stopFrames() {
+    if (this.frame !== 0) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+  }
+  onFrame = () => {
+    this.frame = 0;
+    const current = this.playback;
+    if (!current || this.destroyed) return;
+    const elapsed = this.now() - current.startMs;
+    if (current.plan.loop || elapsed < current.window) {
+      this.render();
+      this.frame = requestAnimationFrame(this.onFrame);
+    } else {
+      this.playback = null;
+      this.render();
+      if (this.inFlightText !== null) {
+        this.inFlightText = null;
+        this.emitEnd(current.text, false);
+      }
+    }
+  };
+  // Events
+  emitStart(text) {
+    const handler = this.options.onTransitionStart;
+    if (handler) queueMicrotask(() => handler({ text }));
+  }
+  emitEnd(text, interrupted) {
+    this.options.onTransitionEnd?.({ text, interrupted });
+  }
+  finishInstantly(text) {
+    const expected = ++this.generation;
+    this.inFlightText = null;
+    queueMicrotask(() => {
+      if (this.generation === expected && !this.destroyed) {
+        this.emitEnd(text, false);
+      }
+    });
+  }
+  interruptIfInFlight() {
+    const text = this.inFlightText;
+    if (text === null) return;
+    this.inFlightText = null;
+    this.emitEnd(text, true);
+  }
+  // Drawing
+  /** The colour under the board: what a flap paints so the half it covers never shows through. */
+  surfaceColor() {
+    if (this.options.surfaceColor) return this.options.surfaceColor;
+    const view = this.host.ownerDocument.defaultView;
+    for (let el = this.host; el && view; el = el.parentElement) {
+      const background = view.getComputedStyle(el).backgroundColor;
+      if (isOpaque(background)) return background;
+    }
+    return "#fff";
+  }
+  render() {
+    const style = this.style;
+    if (!style || this.destroyed) return;
+    const p = this.playback;
+    const t = p ? this.time(p, this.now()) : 0;
+    const h = style.lineHeight;
+    let widths;
+    let settled = null;
+    let edges = null;
+    if (p) {
+      widths = p.plan.cells.map((_, i) => widthAt(p, i, t));
+    } else {
+      settled = this.settledGlyphs();
+      edges = this.settledEdges(settled);
+      widths = settled.map((_, i) => edges[i + 1] - edges[i]);
+    }
+    const content = widths.reduce((a, b) => a + b, 0);
+    this.resize(Math.max(content, p ? 0 : this.measured.total), h);
+    const ctx = this.ctx;
+    const bleed = Math.ceil(h * BLEED);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.setTransform(
+      this.dpr,
+      0,
+      0,
+      this.dpr,
+      bleed * this.dpr,
+      bleed * this.dpr
+    );
+    this.applyFont();
+    ctx.fillStyle = style.color;
+    ctx.textBaseline = "alphabetic";
+    if (!p) {
+      const flip = rendererFor(this.styleTransition) === "flip";
+      const surface = flip ? this.surfaceColor() : "";
+      for (let i = 0; i < settled.length; i++) {
+        if (flip) this.fillRect(edges[i], 0, widths[i], h, surface);
+        this.drawGlyph(settled[i], edges[i], 0, 1, widths[i]);
+      }
+      return;
+    }
+    let x = 0;
+    for (let i = 0; i < p.plan.cells.length; i++) {
+      const cell = p.plan.cells[i];
+      const w = widths[i];
+      if (!isMoving(cell, p.window) || t >= cell.delayMs + cell.durationMs && !p.plan.loop) {
+        if (p.renderer === "flip") this.fillRect(x, 0, w, h, p.surface);
+        this.drawGlyph(glyphOf(cell, cell.land), x, 0, 1, w);
+      } else {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, 0, w, h);
+        ctx.clip();
+        if (p.renderer === "drum")
+          this.drawDrumCell(cell, x, w, t, h, p.presented[i]);
+        else if (p.renderer === "scramble") {
+          const frame = scrambleFrame(cell, t, p.flicker[i], p.presented[i]);
+          if (frame) this.drawGlyph(frame.glyph, x, 0, frame.alpha, w);
+        } else this.drawFlipCell(cell, x, w, t, h, p.surface, p.presented[i]);
+        ctx.restore();
+      }
+      x += w;
+    }
+  }
+  /** Sizes the host to the content and the canvas to the content plus room for the flaps. */
+  resize(content, h) {
+    if (Math.abs(content - this.requestedWidth) > 0.01) {
+      this.requestedWidth = content;
+      this.host.style.width = `${content}px`;
+    }
+    const dpr = this.host.ownerDocument.defaultView?.devicePixelRatio || 1;
+    const bleed = Math.ceil(h * BLEED);
+    const cssWidth = Math.ceil(content) + 2 * bleed;
+    const cssHeight = Math.ceil(h) + 2 * bleed;
+    const fits = this.playback && dpr === this.dpr && this.canvas.width >= cssWidth * dpr && this.canvas.height === cssHeight * dpr;
+    if (fits) return;
+    this.dpr = dpr;
+    this.appliedFont = "";
+    this.canvas.width = Math.ceil(cssWidth * dpr);
+    this.canvas.height = Math.ceil(cssHeight * dpr);
+    Object.assign(this.canvas.style, {
+      left: `${-bleed}px`,
+      top: `${-bleed}px`,
+      width: `${this.canvas.width / dpr}px`,
+      height: `${this.canvas.height / dpr}px`
+    });
+  }
+  fillRect(x, y, w, h, color) {
+    const ctx = this.ctx;
+    const fill = ctx.fillStyle;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = fill;
+  }
+  /** `w`: the cell's width now; centred boards and tabular digits centre the glyph in it. */
+  drawGlyph(glyph, x, dy, alpha, w) {
+    if (glyph === "" || alpha <= 0) return;
+    const ctx = this.ctx;
+    const dpr = this.dpr;
+    const centre = this.measured.centred || this.style.tabular && isDigit(glyph);
+    const inset = centre ? (w - this.advance(glyph)) / 2 : 0;
+    const tile = this.glyphTile(glyph);
+    const left = Math.round((x + inset - tile.bleed) * dpr) / dpr;
+    const top = Math.round((dy - tile.bleed) * dpr) / dpr;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(
+      tile.canvas,
+      tile.x,
+      tile.y,
+      tile.width,
+      tile.height,
+      left,
+      top,
+      tile.width / dpr,
+      tile.height / dpr
+    );
+    ctx.globalAlpha = 1;
+  }
+  /**
+   * A glyph painted once in the board's font and colour, with room around its line for marks and
+   * swashes that reach past it: fillText for every glyph of every frame was most of a drum's cost.
+   */
+  glyphTile(glyph) {
+    const style = this.style;
+    const dpr = this.dpr;
+    const bleed = Math.ceil(style.lineHeight * BLEED);
+    const width = Math.max(
+      1,
+      Math.ceil((this.advance(glyph) + 2 * bleed) * dpr)
+    );
+    const height = Math.max(1, Math.ceil((style.lineHeight + 2 * bleed) * dpr));
+    const key = `glyph\0${style.key}\0${style.color}\0${style.ascent}\0${width}\0${height}\0${dpr}\0${glyph}`;
+    const tile = atlasFor(this.host.ownerDocument).tile(
+      key,
+      width,
+      height,
+      (tctx) => {
+        tctx.scale(dpr, dpr);
+        tctx.font = style.font;
+        tctx.letterSpacing = style.letterSpacing;
+        tctx.fillStyle = style.color;
+        tctx.textBaseline = "alphabetic";
+        tctx.fillText(glyph, bleed, bleed + style.ascent);
+      }
+    );
+    return { ...tile, bleed };
+  }
+  drawDrumCell(cell, x, w, t, h, previous) {
+    const layers = drumLayers(cell, t, h, resumeOffset(cell, previous, h));
+    for (const { glyph, y } of layers)
+      this.drawGlyph(glyphOf(cell, glyph), x, y, 1, w);
+    const strength = drumMask(layers, h);
+    if (strength <= 0) return;
+    const ctx = this.ctx;
+    ctx.globalCompositeOperation = "destination-out";
+    this.fillRect(x, 0, w, h, this.maskGradient(strength, h));
+    ctx.globalCompositeOperation = "source-over";
+  }
+  /** The drum's fade in one of MASK_LEVELS strengths, as the Android player keeps it. */
+  maskGradient(strength, h) {
+    const level = Math.max(1, Math.round(strength * MASK_LEVELS));
+    const key = `${h}\0${level}`;
+    let gradient = this.masks.get(key);
+    if (!gradient) {
+      if (this.masks.size > 4 * MASK_LEVELS) this.masks.clear();
+      gradient = this.ctx.createLinearGradient(0, 0, 0, h);
+      const edge = `rgba(0,0,0,${level / MASK_LEVELS})`;
+      gradient.addColorStop(0, edge);
+      gradient.addColorStop(MASK_FADE, "rgba(0,0,0,0)");
+      gradient.addColorStop(1 - MASK_FADE, "rgba(0,0,0,0)");
+      gradient.addColorStop(1, edge);
+      this.masks.set(key, gradient);
+    }
+    return gradient;
+  }
+  drawFlipCell(cell, x, w, t, h, surface, previous) {
+    const pose2 = flipPose(cell, t, previous);
+    const half = h / 2;
+    this.drawHalf(glyphOf(cell, pose2.top), x, w, 0, half, h, surface, null);
+    this.drawHalf(glyphOf(cell, pose2.bottom), x, w, half, h, h, surface, null);
+    if (pose2.flapTopVisible) {
+      this.drawHalf(
+        glyphOf(cell, pose2.flapTop),
+        x,
+        w,
+        0,
+        half,
+        h,
+        surface,
+        pose2.flapTopAngle
+      );
+    }
+    if (pose2.flapBottomVisible) {
+      this.drawHalf(
+        glyphOf(cell, pose2.flapBottom),
+        x,
+        w,
+        half,
+        h,
+        h,
+        surface,
+        pose2.flapBottomAngle
+      );
+    }
+  }
+  /** One half of a flip cell, on the surface colour, optionally turned about the hinge. */
+  drawHalf(glyph, x, w, top, bottom, h, surface, angle) {
+    const ctx = this.ctx;
+    const dpr = this.dpr;
+    const tile = this.flipTile(glyph, w, h, surface);
+    const sy = tile.y + Math.round(top * dpr);
+    const sh = Math.round(bottom * dpr) - Math.round(top * dpr);
+    if (angle === null) {
+      ctx.drawImage(
+        tile.canvas,
+        tile.x,
+        sy,
+        tile.width,
+        sh,
+        Math.round(x * dpr) / dpr,
+        Math.round(top * dpr) / dpr,
+        tile.width / dpr,
+        sh / dpr
+      );
+      return;
+    }
+    const strips = Math.min(
+      FLAP_STRIPS_MAX,
+      Math.max(1, Math.round((bottom - top) * dpr / FLAP_STRIP_PX))
+    );
+    const band = (bottom - top) / strips;
+    const edgeA = projectRow(top, h, angle, FLIP_PERSPECTIVE).y;
+    const edgeB = projectRow(bottom, h, angle, FLIP_PERSPECTIVE).y;
+    if (Math.abs(edgeB - edgeA) * dpr < 1) return;
+    for (let s = 0; s < strips; s++) {
+      const y0 = top + band * s;
+      const y1 = y0 + band;
+      const a = projectRow(y0, h, angle, FLIP_PERSPECTIVE);
+      const b = projectRow(y1, h, angle, FLIP_PERSPECTIVE);
+      const scale = projectRow((y0 + y1) / 2, h, angle, FLIP_PERSPECTIVE).scale;
+      const dy = Math.min(a.y, b.y);
+      const dh = Math.abs(b.y - a.y);
+      if (dh < 0.01) continue;
+      const dw = w * scale;
+      ctx.drawImage(
+        tile.canvas,
+        tile.x,
+        tile.y + y0 * dpr,
+        tile.width,
+        band * dpr,
+        x + (w - dw) / 2,
+        dy,
+        dw,
+        dh + (dh * dpr >= 1 ? 0.35 : 0)
+      );
+    }
+  }
+  /** The glyph on its surface, a whole cell tall, as the atlas keeps it for this board's look. */
+  flipTile(glyph, w, h, surface) {
+    const style = this.style;
+    const dpr = this.dpr;
+    const width = Math.max(1, Math.round(w * dpr));
+    const height = Math.max(1, Math.ceil(h * dpr));
+    const centre = this.measured.centred || style.tabular && isDigit(glyph);
+    const key = `${style.key}\0${style.color}\0${style.ascent}\0${surface}\0${centre}\0${width}\0${height}\0${dpr}\0${glyph}`;
+    return atlasFor(this.host.ownerDocument).tile(
+      key,
+      width,
+      height,
+      (tctx) => {
+        tctx.scale(dpr, dpr);
+        tctx.fillStyle = surface;
+        tctx.fillRect(0, 0, width / dpr, height / dpr);
+        if (glyph === "") return;
+        tctx.font = style.font;
+        tctx.letterSpacing = style.letterSpacing;
+        tctx.fillStyle = style.color;
+        tctx.textBaseline = "alphabetic";
+        const inset = centre ? (width / dpr - this.advance(glyph)) / 2 : 0;
+        tctx.fillText(glyph, inset, style.ascent);
+      }
+    );
+  }
+  // Interruption: the old plan read at this instant.
+  capturePresented(old, renderer, at) {
+    const t = this.time(old, at);
+    const h = this.style.lineHeight;
+    const same = old.renderer === renderer;
+    return old.plan.cells.map((cell, i) => {
+      const state = presented(widthAt(old, i, t));
+      if (same && isMoving(cell, old.window)) {
+        const previous = old.presented[i];
+        if (renderer === "drum") {
+          for (const { glyph, y } of drumLayers(
+            cell,
+            t,
+            h,
+            resumeOffset(cell, previous, h)
+          )) {
+            const g = glyphOf(cell, glyph);
+            if (!state.glyphYs.has(g)) state.glyphYs.set(g, y);
+          }
+        } else if (renderer === "flip") {
+          const pose2 = flipPose(cell, t, previous);
+          if (pose2.flapTopVisible) {
+            state.topGlyph = glyphOf(cell, pose2.flapTop);
+            state.topAngle = pose2.flapTopAngle;
+          }
+          if (pose2.flapBottomVisible) {
+            state.bottomGlyph = glyphOf(cell, pose2.flapBottom);
+            state.bottomAngle = pose2.flapBottomAngle;
+          }
+        } else {
+          state.dimmed = isFlickering(cell, t, previous);
+        }
+      }
+      return state;
+    });
+  }
+};
+
+export {
+  SplitflapBoard
+};

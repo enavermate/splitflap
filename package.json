@@ -1,0 +1,104 @@
+{
+  "name": "@enavermate/splitflap",
+  "version": "0.5.0",
+  "description": "Split-flap departure-board text for the web: every letter rolls, flips or flickers into place. A <split-flap> element for HTML, Vue, Svelte and Angular, a React component and a framework-free player",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./planner": {
+      "import": {
+        "types": "./dist/planner.d.ts",
+        "default": "./dist/planner.js"
+      },
+      "require": {
+        "types": "./dist/planner.d.cts",
+        "default": "./dist/planner.cjs"
+      }
+    },
+    "./element": {
+      "import": {
+        "types": "./dist/element.d.ts",
+        "default": "./dist/element.js"
+      },
+      "require": {
+        "types": "./dist/element.d.cts",
+        "default": "./dist/element.cjs"
+      }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      },
+      "require": {
+        "types": "./dist/react.d.cts",
+        "default": "./dist/react.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "./dist/element.js",
+    "./dist/element.cjs"
+  ],
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "llms.txt"
+  ],
+  "keywords": [
+    "split-flap",
+    "splitflap",
+    "flip",
+    "departure-board",
+    "solari",
+    "text-animation",
+    "animated-text",
+    "animation",
+    "web-component",
+    "custom-element",
+    "canvas",
+    "javascript",
+    "typescript",
+    "html",
+    "react",
+    "nextjs",
+    "vue",
+    "svelte",
+    "angular",
+    "ui-component"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enavermate/splitflap.git"
+  },
+  "author": "Roman Diukachov <hi@scivi.dev> (https://scivi.dev)",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/enavermate/splitflap/issues"
+  },
+  "homepage": "https://github.com/enavermate/splitflap#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  }
+}
