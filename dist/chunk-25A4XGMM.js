@@ -269,6 +269,98 @@ function permutation(rng, n) {
   return order;
 }
 
+// src/planner/loading.ts
+var LOADING_WORD_MS = 430;
+var LOADING_WORDS = 8;
+var LOADING_OWN_WORD_MS = 1200;
+var WORDS_CELL = -2;
+function randomWord(length, s, previous, rng) {
+  return Array.from({ length }, (_, i) => {
+    const letter = pick(rng, s.letters);
+    return letter === previous[i] ? pick(rng, s.letters) : letter;
+  });
+}
+function lengthRange(length, exact) {
+  if (typeof length === "number") {
+    return exact ? { min: length, max: length } : { min: length - 1, max: length + 1 };
+  }
+  const a = Math.floor(length.min);
+  const b = Math.floor(length.max);
+  return { min: Math.min(a, b), max: Math.max(a, b) };
+}
+function randomWords(length, s, rng, exact) {
+  const range2 = lengthRange(length, exact);
+  const min = Math.max(1, Number.isFinite(range2.min) ? range2.min : 1);
+  const max = Math.max(min, Number.isFinite(range2.max) ? range2.max : min);
+  const words = [];
+  for (let w = 0; w < LOADING_WORDS; w++) {
+    const len = min + Math.floor(rng() * (max - min + 1));
+    words.push(randomWord(len, s, words[w - 1] ?? [], rng));
+  }
+  return words;
+}
+function wordScript(scripts, alphabet, glyphs) {
+  if (alphabet === void 0 || alphabet === "auto") {
+    const seen = glyphs.map((g) => scriptOf(g, scripts));
+    const found = seen.find((s) => s !== void 0 && s.id !== "digit") ?? seen.find((s) => s !== void 0);
+    if (found) return found;
+  }
+  return scripts[0];
+}
+function loadingPlan(length, seed, options) {
+  const wordMs = options.wordMs ?? LOADING_WORD_MS;
+  const scripts = resolveScripts(
+    options.alphabet ?? "auto",
+    options.text ?? ""
+  );
+  const glyphs = splitGlyphs(options.text ?? "");
+  const letters2 = glyphs.filter((g) => g.toLowerCase() !== g.toUpperCase());
+  const capitals = letters2.length > 0 && letters2.every(isUpperCase);
+  const words = randomWords(
+    length,
+    wordScript(scripts, options.alphabet, glyphs),
+    mulberry32(hash(seed, 0, WORDS_CELL)),
+    options.exactLength ?? false
+  ).map(
+    (word) => capitals ? word.map((letter) => letter.toUpperCase()) : word
+  );
+  const cycle = [...words, words[0]];
+  const width = Math.max(...words.map((w) => w.length));
+  const durationMs = LOADING_WORDS * wordMs;
+  const cells = Array.from({ length: width }, (_, i) => {
+    const path = cycle.map((w) => w[i] ?? "");
+    const to = path[LOADING_WORDS];
+    return {
+      i,
+      from: path[0],
+      to,
+      path,
+      delayMs: 0,
+      durationMs,
+      easing: "linear",
+      dir: 1,
+      land: LOADING_WORDS,
+      ...options.transition === "scramble" && to !== "" ? { letters: scrambleLetters(to, scripts) } : {}
+    };
+  });
+  const plan = {
+    v: 1,
+    transition: options.transition ?? "reel",
+    totalMs: durationMs,
+    cells,
+    loop: true
+  };
+  const board = {
+    revision: 0,
+    cells: cells.map((cell) => ({
+      cell,
+      startMs: options.now,
+      loopMs: durationMs
+    }))
+  };
+  return { plan, board };
+}
+
 // src/planner/paths.ts
 var NEIGHBOUR_REACH = 9;
 function randomLetters(n, s, caseRef, rng) {
@@ -400,14 +492,20 @@ var BOARD_DIRECTION = -2;
 function createBoard() {
   return { revision: 0, cells: [] };
 }
-function drafts(board, text, now) {
-  const chars = splitGlyphs(text);
-  const n = Math.max(chars.length, board.cells.length);
+function drafts(board, input) {
+  const chars = splitGlyphs(input.text);
+  const start = input.startingText === void 0 ? null : splitGlyphs(input.startingText);
+  const n = Math.max(chars.length, (start ?? board.cells).length);
   return Array.from({ length: n }, (_, i) => ({
     i,
     to: chars[i] ?? "",
-    ...originAt(board.cells[i], now)
+    ...start ? { from: start[i] ?? "" } : originAt(board.cells[i], input.now)
   }));
+}
+function staggerFor(input, changed) {
+  const stagger = input.stagger ?? DEFAULT_STAGGER_MS;
+  if (input.maxTotalStagger === void 0 || changed < 2) return stagger;
+  return Math.min(stagger, Math.max(0, input.maxTotalStagger) / (changed - 1));
 }
 function settled(d) {
   const cell = {
@@ -479,15 +577,16 @@ function planTransition(board, input) {
   const transition = input.transition ?? "reel";
   const revision = board.revision + 1;
   const seed = input.seed ?? 1;
-  const all = drafts(board, input.text, input.now);
+  const all = drafts(board, input);
   let cells;
   if (input.instant) {
     cells = all.map((d) => settled({ i: d.i, to: d.to, from: d.to }));
   } else {
+    const changed = all.filter((d) => d.from !== d.to);
     const settings = {
       transition,
       duration: input.duration ?? DEFAULT_DURATION_MS,
-      stagger: input.stagger ?? DEFAULT_STAGGER_MS,
+      stagger: staggerFor(input, changed.length),
       direction: input.direction ?? "random",
       topParity: mulberry32(hash(seed, revision, BOARD_DIRECTION))() < 0.5 ? 0 : 1,
       seed,
@@ -498,7 +597,6 @@ function planTransition(board, input) {
         all.map((d) => d.from + d.to).join("")
       )
     };
-    const changed = all.filter((d) => d.from !== d.to);
     const ordinals = staggerOrdinals(
       changed.length,
       input.staggerOrder ?? "ltr",
@@ -514,6 +612,7 @@ function planTransition(board, input) {
   }
   cells = withoutTrailingBlanks(cells);
   const plan = { v: 1, transition, totalMs: totalMs(cells), cells };
+  if (input.startingText !== void 0 && !input.instant) plan.fresh = true;
   const next = {
     revision,
     cells: cells.map((cell) => ({ cell, startMs: input.now }))
@@ -521,106 +620,16 @@ function planTransition(board, input) {
   return { plan, board: next };
 }
 
-// src/planner/loading.ts
-var LOADING_WORD_MS = 430;
-var LOADING_WORDS = 8;
-var WORDS_CELL = -2;
-function randomWord(length, s, previous, rng) {
-  return Array.from({ length }, (_, i) => {
-    const letter = pick(rng, s.letters);
-    return letter === previous[i] ? pick(rng, s.letters) : letter;
-  });
-}
-function lengthRange(length, exact) {
-  if (typeof length === "number") {
-    return exact ? { min: length, max: length } : { min: length - 1, max: length + 1 };
-  }
-  const a = Math.floor(length.min);
-  const b = Math.floor(length.max);
-  return { min: Math.min(a, b), max: Math.max(a, b) };
-}
-function randomWords(length, s, rng, exact) {
-  const range2 = lengthRange(length, exact);
-  const min = Math.max(1, Number.isFinite(range2.min) ? range2.min : 1);
-  const max = Math.max(min, Number.isFinite(range2.max) ? range2.max : min);
-  const words = [];
-  for (let w = 0; w < LOADING_WORDS; w++) {
-    const len = min + Math.floor(rng() * (max - min + 1));
-    words.push(randomWord(len, s, words[w - 1] ?? [], rng));
-  }
-  return words;
-}
-function wordScript(scripts, alphabet, glyphs) {
-  if (alphabet === void 0 || alphabet === "auto") {
-    const seen = glyphs.map((g) => scriptOf(g, scripts));
-    const found = seen.find((s) => s !== void 0 && s.id !== "digit") ?? seen.find((s) => s !== void 0);
-    if (found) return found;
-  }
-  return scripts[0];
-}
-function loadingPlan(length, seed, options) {
-  const wordMs = options.wordMs ?? LOADING_WORD_MS;
-  const scripts = resolveScripts(
-    options.alphabet ?? "auto",
-    options.text ?? ""
-  );
-  const glyphs = splitGlyphs(options.text ?? "");
-  const letters2 = glyphs.filter((g) => g.toLowerCase() !== g.toUpperCase());
-  const capitals = letters2.length > 0 && letters2.every(isUpperCase);
-  const words = randomWords(
-    length,
-    wordScript(scripts, options.alphabet, glyphs),
-    mulberry32(hash(seed, 0, WORDS_CELL)),
-    options.exactLength ?? false
-  ).map(
-    (word) => capitals ? word.map((letter) => letter.toUpperCase()) : word
-  );
-  const cycle = [...words, words[0]];
-  const width = Math.max(...words.map((w) => w.length));
-  const durationMs = LOADING_WORDS * wordMs;
-  const cells = Array.from({ length: width }, (_, i) => {
-    const path = cycle.map((w) => w[i] ?? "");
-    const to = path[LOADING_WORDS];
-    return {
-      i,
-      from: path[0],
-      to,
-      path,
-      delayMs: 0,
-      durationMs,
-      easing: "linear",
-      dir: 1,
-      land: LOADING_WORDS,
-      ...options.transition === "scramble" && to !== "" ? { letters: scrambleLetters(to, scripts) } : {}
-    };
-  });
-  const plan = {
-    v: 1,
-    transition: options.transition ?? "reel",
-    totalMs: durationMs,
-    cells,
-    loop: true
-  };
-  const board = {
-    revision: 0,
-    cells: cells.map((cell) => ({
-      cell,
-      startMs: options.now,
-      loopMs: durationMs
-    }))
-  };
-  return { plan, board };
-}
-
 export {
   splitGlyphs,
   widthGlyphs,
+  LOADING_WORD_MS,
+  LOADING_WORDS,
+  LOADING_OWN_WORD_MS,
+  loadingPlan,
   ease,
   DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS,
   createBoard,
-  planTransition,
-  LOADING_WORD_MS,
-  LOADING_WORDS,
-  loadingPlan
+  planTransition
 };

@@ -22,11 +22,13 @@ import { Splitflap } from '@enavermate/splitflap/react';
 - `transition`: `reel` (default), `roll`, `flip`, `scramble`; `surfaceColor` = the colour under the text for flip's flaps (default: the first opaque ancestor background)
 - `cellWidth`: `natural` (reel and roll only) or `uniform`; without it reel/roll reflow like text and flip/scramble keep each letter near its own width
 - `direction` (reel, roll): `random`, `auto`, `up`, `down`
-- `duration` (650 ms; flip takes 1.6×), `stagger` (40 ms), `staggerOrder`: `ltr`, `rtl`, `random`
+- `duration` (650 ms; flip takes 1.6×), `stagger` (40 ms), `maxTotalStagger` (the longest the last cell may wait; long changes take a shorter stagger), `staggerOrder`: `ltr`, `rtl`, `random`
 - `alphabet`: `auto`, a script name (`greek`), `{ letters: '…' }`
-- `loading` + `loadingLength` (`6` or `{ min, max }`): random words until loading turns false
-- `seed`, `contentKey`, `animateOnMount`, `reduceMotion` (`system` follows prefers-reduced-motion), `tabularDigits` (on)
+- `loading` + `loadingLength` (`6` or `{ min, max }`): random words until loading turns false; `loadingWords` (your own words, in order; attribute `ventana, ciudad`) and `loadingWordMs` (1200 for your own, 430 for random)
+- `seed`, `contentKey`, `animateOnMount`, `startingText` (what the first show turns from), `reduceMotion` (`system` follows prefers-reduced-motion), `tabularDigits` (on)
 - `onTransitionStart({ text })`, `onTransitionEnd({ text, interrupted })`; the element fires `splitflap-transition-start` / `splitflap-transition-end` events
+
+**Plain text that turns.** `turnText(element, 'new text', { duration: 450 })` from `@enavermate/splitflap`, or `<SplitflapText text={word} />` from `@enavermate/splitflap/react`: ordinary text, with a board over it only while it changes. For pages with many words. It wraps like any text; a new text that takes several lines changes at once, without a turn.
 
 **Styling.** Font, size, weight, colour, line height and letter spacing come from the element's CSS. Call `refresh()` after a style change the board cannot observe.
 

@@ -1,4 +1,4 @@
-import { A as AlphabetOption, L as LoadingLength } from './loading-CWmzHYLW.cjs';
+import { AlphabetOption, LoadingLength } from './index.cjs';
 
 declare const Base: typeof HTMLElement;
 type SplitflapTransitionEndDetail = {
@@ -16,6 +16,7 @@ declare class SplitflapElement extends Base {
     private ownText;
     private alphabetValue;
     private loadingLengthValue;
+    private loadingWordsValue;
     private scheduled;
     get text(): string;
     set text(value: string);
@@ -24,6 +25,9 @@ declare class SplitflapElement extends Base {
     set alphabet(value: AlphabetOption | undefined);
     get loadingLength(): LoadingLength | undefined;
     set loadingLength(value: LoadingLength | undefined);
+    /** As a property too, for words with commas in them. */
+    get loadingWords(): readonly string[] | undefined;
+    set loadingWords(value: readonly string[] | undefined);
     get loading(): boolean;
     set loading(value: boolean);
     connectedCallback(): void;
@@ -41,4 +45,5 @@ declare global {
     }
 }
 
-export { SplitflapElement, type SplitflapTransitionEndDetail };
+export { SplitflapElement };
+export type { SplitflapTransitionEndDetail };

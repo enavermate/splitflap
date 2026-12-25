@@ -1,7 +1,7 @@
-import { S as SplitflapOptions } from './options-CJ_y4hYn.cjs';
-export { a as SplitflapCellWidth, b as SplitflapSteadyCellWidth, c as SplitflapTransitionEndEvent, d as SplitflapTransitionOptions, e as SplitflapTransitionStartEvent } from './options-CJ_y4hYn.cjs';
+import { S as SplitflapOptions } from './turn-BkVbctfM.cjs';
+export { a as SplitflapCellWidth, b as SplitflapSteadyCellWidth, c as SplitflapTransitionEndEvent, d as SplitflapTransitionOptions, e as SplitflapTransitionStartEvent, T as TurnTextOptions, t as turnText } from './turn-BkVbctfM.cjs';
 export { DEFAULT_DURATION_MS, DEFAULT_STAGGER_MS, createBoard, planTransition, splitGlyphs, widthGlyphs } from './planner.cjs';
-export { A as AlphabetOption, B as Board, a as BoardCell, C as CellPlan, D as Direction, E as Easing, b as LOADING_WORDS, c as LOADING_WORD_MS, L as LoadingLength, d as LoadingOptions, P as Plan, S as SplitflapScript, e as SplitflapTransition, f as StaggerOrder, T as TransitionInput, l as loadingPlan } from './loading-CWmzHYLW.cjs';
+export { A as AlphabetOption, B as Board, a as BoardCell, C as CellPlan, D as Direction, E as Easing, b as LOADING_OWN_WORD_MS, c as LOADING_WORDS, d as LOADING_WORD_MS, L as LoadingLength, e as LoadingOptions, P as Plan, S as SplitflapScript, f as SplitflapTransition, g as StaggerOrder, T as TransitionInput, l as loadingPlan } from './loading-DWeoWpQP.cjs';
 
 declare class SplitflapBoard {
     private readonly host;
@@ -34,6 +34,13 @@ declare class SplitflapBoard {
     private modelWidths;
     private playback;
     private inFlightText;
+    /** What moves is a loading word of the app's own: it sends no events. */
+    private inFlightSilent;
+    /** The app's own loading words, while they show; `word` counts through them. */
+    private words;
+    private word;
+    private wordTimer;
+    private wordMs;
     private generation;
     private frame;
     private destroyed;
@@ -42,6 +49,11 @@ declare class SplitflapBoard {
     constructor(host: HTMLElement, options: SplitflapOptions);
     /** Applies new options: a new text plans a transition from what is on screen. */
     update(options: SplitflapOptions): void;
+    /** The text, or the loading word in its place. */
+    private get shown();
+    private updateWords;
+    /** Plans and plays what `shown` turned into, if anything changed. */
+    private show;
     /** Re-reads the host's CSS: call after a class or font change the board cannot observe. */
     refresh(): void;
     destroy(): void;
@@ -56,6 +68,16 @@ declare class SplitflapBoard {
     private advance;
     /** The advance a glyph takes in a line: with tabular digits, every digit as wide as the widest. */
     private glyphWidth;
+    /** How much closer (negative) or further apart the font sets two glyphs than their advances say. */
+    private kerning;
+    /** `tiered` and `uniform`: cells with room to spare. */
+    private get steady();
+    private get onText();
+    /**
+     * The room a settled glyph is drawn in: its own width where cells are as tight as the text — a
+     * kerned «T» reaches over the «o» after it.
+     */
+    private drawnWidth;
     private alphabetWidths;
     private remeasure;
     private visibleGlyphCount;
@@ -72,6 +94,8 @@ declare class SplitflapBoard {
     /** The final text with no motion: Reduce Motion, an unreadable plan, or a new font or size. */
     private showTextInstantly;
     private playPlan;
+    /** Each cell as wide as the glyph it opens on: the starting text, as if it had been settled. */
+    private freshWidths;
     private time;
     private startFrames;
     private stopFrames;

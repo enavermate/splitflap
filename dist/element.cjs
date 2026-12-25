@@ -295,6 +295,98 @@ function permutation(rng, n) {
   return order;
 }
 
+// src/planner/loading.ts
+var LOADING_WORD_MS = 430;
+var LOADING_WORDS = 8;
+var LOADING_OWN_WORD_MS = 1200;
+var WORDS_CELL = -2;
+function randomWord(length, s, previous, rng) {
+  return Array.from({ length }, (_, i) => {
+    const letter = pick(rng, s.letters);
+    return letter === previous[i] ? pick(rng, s.letters) : letter;
+  });
+}
+function lengthRange(length, exact) {
+  if (typeof length === "number") {
+    return exact ? { min: length, max: length } : { min: length - 1, max: length + 1 };
+  }
+  const a = Math.floor(length.min);
+  const b = Math.floor(length.max);
+  return { min: Math.min(a, b), max: Math.max(a, b) };
+}
+function randomWords(length, s, rng, exact) {
+  const range2 = lengthRange(length, exact);
+  const min = Math.max(1, Number.isFinite(range2.min) ? range2.min : 1);
+  const max = Math.max(min, Number.isFinite(range2.max) ? range2.max : min);
+  const words = [];
+  for (let w = 0; w < LOADING_WORDS; w++) {
+    const len = min + Math.floor(rng() * (max - min + 1));
+    words.push(randomWord(len, s, words[w - 1] ?? [], rng));
+  }
+  return words;
+}
+function wordScript(scripts, alphabet, glyphs) {
+  if (alphabet === void 0 || alphabet === "auto") {
+    const seen = glyphs.map((g) => scriptOf(g, scripts));
+    const found = seen.find((s) => s !== void 0 && s.id !== "digit") ?? seen.find((s) => s !== void 0);
+    if (found) return found;
+  }
+  return scripts[0];
+}
+function loadingPlan(length, seed, options) {
+  const wordMs = options.wordMs ?? LOADING_WORD_MS;
+  const scripts = resolveScripts(
+    options.alphabet ?? "auto",
+    options.text ?? ""
+  );
+  const glyphs = splitGlyphs(options.text ?? "");
+  const letters2 = glyphs.filter((g) => g.toLowerCase() !== g.toUpperCase());
+  const capitals = letters2.length > 0 && letters2.every(isUpperCase);
+  const words = randomWords(
+    length,
+    wordScript(scripts, options.alphabet, glyphs),
+    mulberry32(hash(seed, 0, WORDS_CELL)),
+    options.exactLength ?? false
+  ).map(
+    (word) => capitals ? word.map((letter) => letter.toUpperCase()) : word
+  );
+  const cycle = [...words, words[0]];
+  const width = Math.max(...words.map((w) => w.length));
+  const durationMs = LOADING_WORDS * wordMs;
+  const cells = Array.from({ length: width }, (_, i) => {
+    const path = cycle.map((w) => w[i] ?? "");
+    const to = path[LOADING_WORDS];
+    return {
+      i,
+      from: path[0],
+      to,
+      path,
+      delayMs: 0,
+      durationMs,
+      easing: "linear",
+      dir: 1,
+      land: LOADING_WORDS,
+      ...options.transition === "scramble" && to !== "" ? { letters: scrambleLetters(to, scripts) } : {}
+    };
+  });
+  const plan = {
+    v: 1,
+    transition: options.transition ?? "reel",
+    totalMs: durationMs,
+    cells,
+    loop: true
+  };
+  const board = {
+    revision: 0,
+    cells: cells.map((cell) => ({
+      cell,
+      startMs: options.now,
+      loopMs: durationMs
+    }))
+  };
+  return { plan, board };
+}
+
 // src/planner/paths.ts
 var NEIGHBOUR_REACH = 9;
 function randomLetters(n, s, caseRef, rng) {
@@ -426,14 +518,20 @@ var BOARD_DIRECTION = -2;
 function createBoard() {
   return { revision: 0, cells: [] };
 }
-function drafts(board, text, now2) {
-  const chars = splitGlyphs(text);
-  const n = Math.max(chars.length, board.cells.length);
+function drafts(board, input) {
+  const chars = splitGlyphs(input.text);
+  const start = input.startingText === void 0 ? null : splitGlyphs(input.startingText);
+  const n = Math.max(chars.length, (start ?? board.cells).length);
   return Array.from({ length: n }, (_, i) => ({
     i,
     to: chars[i] ?? "",
-    ...originAt(board.cells[i], now2)
+    ...start ? { from: start[i] ?? "" } : originAt(board.cells[i], input.now)
   }));
+}
+function staggerFor(input, changed) {
+  const stagger = input.stagger ?? DEFAULT_STAGGER_MS;
+  if (input.maxTotalStagger === void 0 || changed < 2) return stagger;
+  return Math.min(stagger, Math.max(0, input.maxTotalStagger) / (changed - 1));
 }
 function settled(d) {
   const cell = {
@@ -505,15 +603,16 @@ function planTransition(board, input) {
   const transition = input.transition ?? "reel";
   const revision = board.revision + 1;
   const seed = input.seed ?? 1;
-  const all = drafts(board, input.text, input.now);
+  const all = drafts(board, input);
   let cells;
   if (input.instant) {
     cells = all.map((d) => settled({ i: d.i, to: d.to, from: d.to }));
   } else {
+    const changed = all.filter((d) => d.from !== d.to);
     const settings = {
       transition,
       duration: input.duration ?? DEFAULT_DURATION_MS,
-      stagger: input.stagger ?? DEFAULT_STAGGER_MS,
+      stagger: staggerFor(input, changed.length),
       direction: input.direction ?? "random",
       topParity: mulberry32(hash(seed, revision, BOARD_DIRECTION))() < 0.5 ? 0 : 1,
       seed,
@@ -524,7 +623,6 @@ function planTransition(board, input) {
         all.map((d) => d.from + d.to).join("")
       )
     };
-    const changed = all.filter((d) => d.from !== d.to);
     const ordinals = staggerOrdinals(
       changed.length,
       input.staggerOrder ?? "ltr",
@@ -540,6 +638,7 @@ function planTransition(board, input) {
   }
   cells = withoutTrailingBlanks(cells);
   const plan = { v: 1, transition, totalMs: totalMs(cells), cells };
+  if (input.startingText !== void 0 && !input.instant) plan.fresh = true;
   const next = {
     revision,
     cells: cells.map((cell) => ({ cell, startMs: input.now }))
@@ -647,18 +746,18 @@ function tierWidth(tiers, width) {
   }
   return Math.ceil(width);
 }
-function cellWidths(own, mode, alphabet) {
+function cellWidths(own, mode, kerning, alphabet) {
   let widths;
   if (mode === "tiered" || mode === "uniform") {
     const letters2 = mode === "uniform" ? [...alphabet(), ...own] : [...alphabet()];
     const tiers = widthTiers(letters2, mode === "uniform");
     widths = own.map((w) => tierWidth(tiers, w));
   } else {
-    widths = [...own];
+    widths = own.map((w, i) => Math.max(0, w + kerning(i)));
   }
   return {
     cellWidths: widths,
-    centred: mode === "tiered" || mode === "uniform",
+    centred: mode !== "natural",
     total: widths.reduce((a, b) => a + b, 0)
   };
 }
@@ -679,97 +778,6 @@ function isDigit(glyph) {
   return DIGIT.test(glyph);
 }
 
-// src/planner/loading.ts
-var LOADING_WORD_MS = 430;
-var LOADING_WORDS = 8;
-var WORDS_CELL = -2;
-function randomWord(length, s, previous, rng) {
-  return Array.from({ length }, (_, i) => {
-    const letter = pick(rng, s.letters);
-    return letter === previous[i] ? pick(rng, s.letters) : letter;
-  });
-}
-function lengthRange(length, exact) {
-  if (typeof length === "number") {
-    return exact ? { min: length, max: length } : { min: length - 1, max: length + 1 };
-  }
-  const a = Math.floor(length.min);
-  const b = Math.floor(length.max);
-  return { min: Math.min(a, b), max: Math.max(a, b) };
-}
-function randomWords(length, s, rng, exact) {
-  const range2 = lengthRange(length, exact);
-  const min = Math.max(1, Number.isFinite(range2.min) ? range2.min : 1);
-  const max = Math.max(min, Number.isFinite(range2.max) ? range2.max : min);
-  const words = [];
-  for (let w = 0; w < LOADING_WORDS; w++) {
-    const len = min + Math.floor(rng() * (max - min + 1));
-    words.push(randomWord(len, s, words[w - 1] ?? [], rng));
-  }
-  return words;
-}
-function wordScript(scripts, alphabet, glyphs) {
-  if (alphabet === void 0 || alphabet === "auto") {
-    const seen = glyphs.map((g) => scriptOf(g, scripts));
-    const found = seen.find((s) => s !== void 0 && s.id !== "digit") ?? seen.find((s) => s !== void 0);
-    if (found) return found;
-  }
-  return scripts[0];
-}
-function loadingPlan(length, seed, options) {
-  const wordMs = options.wordMs ?? LOADING_WORD_MS;
-  const scripts = resolveScripts(
-    options.alphabet ?? "auto",
-    options.text ?? ""
-  );
-  const glyphs = splitGlyphs(options.text ?? "");
-  const letters2 = glyphs.filter((g) => g.toLowerCase() !== g.toUpperCase());
-  const capitals = letters2.length > 0 && letters2.every(isUpperCase);
-  const words = randomWords(
-    length,
-    wordScript(scripts, options.alphabet, glyphs),
-    mulberry32(hash(seed, 0, WORDS_CELL)),
-    options.exactLength ?? false
-  ).map(
-    (word) => capitals ? word.map((letter) => letter.toUpperCase()) : word
-  );
-  const cycle = [...words, words[0]];
-  const width = Math.max(...words.map((w) => w.length));
-  const durationMs = LOADING_WORDS * wordMs;
-  const cells = Array.from({ length: width }, (_, i) => {
-    const path = cycle.map((w) => w[i] ?? "");
-    const to = path[LOADING_WORDS];
-    return {
-      i,
-      from: path[0],
-      to,
-      path,
-      delayMs: 0,
-      durationMs,
-      easing: "linear",
-      dir: 1,
-      land: LOADING_WORDS,
-      ...options.transition === "scramble" && to !== "" ? { letters: scrambleLetters(to, scripts) } : {}
-    };
-  });
-  const plan = {
-    v: 1,
-    transition: options.transition ?? "reel",
-    totalMs: durationMs,
-    cells,
-    loop: true
-  };
-  const board = {
-    revision: 0,
-    cells: cells.map((cell) => ({
-      cell,
-      startMs: options.now,
-      loopMs: durationMs
-    }))
-  };
-  return { plan, board };
-}
-
 // src/player/options.ts
 var DEFAULT_CELL_WIDTH = {
   flip: "tiered",
@@ -777,30 +785,38 @@ var DEFAULT_CELL_WIDTH = {
   roll: "natural",
   scramble: "tiered"
 };
+var ON_TEXT = "on-text";
 function resolveCellWidth(transition, requested) {
+  if (requested === ON_TEXT) return "text";
   const fallback = DEFAULT_CELL_WIDTH[transition ?? "reel"];
   if (requested === "uniform") return "uniform";
   if (requested === "natural" && fallback === "natural") return "natural";
   return fallback;
 }
 var DEFAULT_LOADING_LENGTH = 6;
-function planKey(o) {
+function ownWords(o) {
+  return o.loading && o.loadingWords?.length ? o.loadingWords : null;
+}
+function planKey(o, shown) {
+  const random = (o.loading ?? false) && !ownWords(o);
   return JSON.stringify([
-    o.text,
-    o.loading ?? false,
-    o.loadingLength,
+    shown,
+    random,
+    random ? o.loadingLength : void 0,
+    random ? o.loadingWordMs : void 0,
     o.contentKey,
     o.transition,
     o.duration,
     o.stagger,
+    o.maxTotalStagger,
     o.staggerOrder,
     o.direction,
     o.alphabet,
     o.seed
   ]);
 }
-function makePlan(board, o, now2, firstShow) {
-  if (o.loading) {
+function makePlan(board, o, shown, now2, firstShow) {
+  if (o.loading && !ownWords(o)) {
     return loadingPlan(
       o.loadingLength ?? (splitGlyphs(o.text).length || DEFAULT_LOADING_LENGTH),
       o.seed ?? 1,
@@ -808,22 +824,25 @@ function makePlan(board, o, now2, firstShow) {
         now: now2,
         alphabet: o.alphabet,
         text: o.text,
+        wordMs: o.loadingWordMs,
         transition: o.transition,
         exactLength: typeof o.loadingLength === "number"
       }
     );
   }
   return planTransition(board, {
-    text: o.text,
+    text: shown,
     now: now2,
     transition: o.transition,
     duration: o.duration,
     stagger: o.stagger,
+    maxTotalStagger: o.maxTotalStagger,
     staggerOrder: o.staggerOrder,
     direction: o.direction,
     alphabet: o.alphabet,
     seed: o.seed,
-    instant: o.animateOnMount === false && firstShow
+    startingText: firstShow ? o.startingText : void 0,
+    instant: firstShow && o.animateOnMount === false && o.startingText === void 0
   });
 }
 
@@ -1043,19 +1062,11 @@ function widthAt(w, i, t) {
     const next = w.loopWidth(glyphOf(cell, k + 1), i);
     return here + (next - here) * easeValue("inOut", s - k);
   }
-  if (w.holdWidths) {
-    const hold = w.holdWidths[i] ?? target;
-    const begin = cell.delayMs;
-    const open = cell.durationMs / 6;
-    const land = begin + cell.durationMs;
-    const close = land + cell.durationMs * (WIDTH_WINDOW - 1);
-    if (t <= begin || cell.durationMs <= 0) return t <= begin ? start : target;
-    if (t < begin + open) {
-      return start + (hold - start) * easeValue("inOut", (t - begin) / open);
-    }
-    if (t < land) return hold;
-    if (t >= close) return target;
-    return hold + (target - hold) * easeValue("inOut", (t - land) / (close - land));
+  if (w.steady && cell.durationMs > 0) {
+    const part = cell.durationMs / 6;
+    const from = cell.delayMs + (target > 0 ? 0 : cell.durationMs - part);
+    const p = easeValue("inOut", Math.min(1, Math.max(0, (t - from) / part)));
+    return start + (target - start) * p;
   }
   const span = cell.durationMs * WIDTH_WINDOW;
   if (t < cell.delayMs) return start;
@@ -1134,6 +1145,13 @@ var SplitflapBoard = class {
   modelWidths = [];
   playback = null;
   inFlightText = null;
+  /** What moves is a loading word of the app's own: it sends no events. */
+  inFlightSilent = false;
+  /** The app's own loading words, while they show; `word` counts through them. */
+  words = null;
+  word = 0;
+  wordTimer;
+  wordMs = 0;
   generation = 0;
   frame = 0;
   destroyed = false;
@@ -1221,20 +1239,45 @@ var SplitflapBoard = class {
       return;
     }
     this.label.textContent = options.text;
+    this.updateWords();
+    this.show();
+  }
+  /** The text, or the loading word in its place. */
+  get shown() {
+    return this.words ? this.words[this.word % this.words.length] : this.options.text;
+  }
+  updateWords() {
+    const words = ownWords(this.options);
+    if (words && !this.words) this.word = 0;
+    this.words = words;
+    const ms = words && words.length > 1 ? this.options.loadingWordMs ?? LOADING_OWN_WORD_MS : 0;
+    if (ms === this.wordMs) return;
+    this.wordMs = ms;
+    clearInterval(this.wordTimer);
+    if (ms > 0) {
+      this.wordTimer = setInterval(() => {
+        this.word++;
+        this.show();
+      }, ms);
+    }
+  }
+  /** Plans and plays what `shown` turned into, if anything changed. */
+  show() {
+    const { options, shown } = this;
     const restyled = this.readStyle();
     this.cellWidth = resolveCellWidth(options.transition, options.cellWidth);
-    this.textGlyphs = splitGlyphs(options.text);
+    this.textGlyphs = splitGlyphs(shown);
     const remeasured = this.remeasure();
-    const key = planKey(options);
+    const key = planKey(options, shown);
     if (key !== this.plannedKey) {
       const firstShow = this.plannedKey === null || this.plannedContentKey !== options.contentKey;
       this.plannedKey = key;
       this.plannedContentKey = options.contentKey;
       const startMs = this.now();
-      const result = makePlan(this.board, options, startMs, firstShow);
+      const result = makePlan(this.board, options, shown, startMs, firstShow);
       this.board = result.board;
       this.styleTransition = result.plan.transition;
-      if (result.plan.v > 1 || result.plan.cells.length < this.textGlyphs.length) {
+      if (result.plan.v > 1 || !result.plan.loop && result.plan.cells.length < this.textGlyphs.length) {
         this.showTextInstantly(true);
       } else {
         this.playPlan(result.plan, startMs);
@@ -1252,6 +1295,7 @@ var SplitflapBoard = class {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    clearInterval(this.wordTimer);
     this.stopFrames();
     this.interruptIfInFlight();
     this.resizeObserver?.disconnect();
@@ -1341,6 +1385,27 @@ var SplitflapBoard = class {
     }
     return this.advance(glyph);
   }
+  /** How much closer (negative) or further apart the font sets two glyphs than their advances say. */
+  kerning(glyph, next) {
+    if (!next || this.style.tabular && (isDigit(glyph) || isDigit(next))) {
+      return 0;
+    }
+    return this.advance(glyph + next) - this.advance(glyph) - this.advance(next);
+  }
+  /** `tiered` and `uniform`: cells with room to spare. */
+  get steady() {
+    return this.cellWidth === "tiered" || this.cellWidth === "uniform";
+  }
+  get onText() {
+    return this.cellWidth === "text";
+  }
+  /**
+   * The room a settled glyph is drawn in: its own width where cells are as tight as the text — a
+   * kerned «T» reaches over the «o» after it.
+   */
+  drawnWidth(glyph, cell) {
+    return this.steady ? cell : this.glyphWidth(glyph);
+  }
   alphabetWidths(text) {
     const letters2 = widthGlyphs(text);
     return cached(
@@ -1350,13 +1415,14 @@ var SplitflapBoard = class {
     );
   }
   remeasure() {
-    const text = this.options.text;
+    const text = this.shown;
     const key = `${text}\0${this.cellWidth}\0${this.style.key}`;
     if (key === this.measuredKey) return false;
     this.measuredKey = key;
     this.measured = cellWidths(
       this.textGlyphs.map((g) => this.glyphWidth(g)),
       this.cellWidth,
+      (i) => this.kerning(this.textGlyphs[i], this.textGlyphs[i + 1]),
       () => this.alphabetWidths(text)
     );
     this.visible = this.visibleGlyphCount();
@@ -1392,9 +1458,15 @@ var SplitflapBoard = class {
   }
   /** A new font, size or room: settled text shows at once, loading words start over. */
   restyled() {
-    if (this.options.loading) {
+    if (this.options.loading && !this.words) {
       const startMs = this.now();
-      const result = makePlan(this.board, this.options, startMs, false);
+      const result = makePlan(
+        this.board,
+        this.options,
+        this.shown,
+        startMs,
+        false
+      );
       this.board = result.board;
       this.playPlan(result.plan, startMs);
     } else {
@@ -1433,45 +1505,33 @@ var SplitflapBoard = class {
   /** The final text with no motion: Reduce Motion, an unreadable plan, or a new font or size. */
   showTextInstantly(notify) {
     this.interruptIfInFlight();
+    if (this.destroyed) return;
     this.stopFrames();
     this.playback = null;
     const settled2 = this.settledGlyphs();
     const edges = this.settledEdges(settled2);
     this.modelWidths = settled2.map((_, i) => edges[i + 1] - edges[i]);
     this.render();
-    if (notify) this.finishInstantly(this.options.text);
+    if (notify) this.finishInstantly(this.shown);
   }
   playPlan(full, startMs) {
     const renderer = rendererFor(full.transition);
     const previous = this.playback;
-    const captured = previous && this.inFlightText !== null ? this.capturePresented(previous, renderer, startMs) : [];
+    const captured = previous && this.inFlightText !== null && !full.fresh ? this.capturePresented(previous, renderer, startMs) : [];
     this.interruptIfInFlight();
+    if (this.destroyed) return;
     this.generation++;
     const plan = this.visible >= 0 ? truncatePlan(full, this.visible + 1, ELLIPSIS) : full;
     const settled2 = this.settledGlyphs();
     const edges = this.settledEdges(settled2);
     const window = playWindow(plan, this.reduceMotion());
     const settledWidth = (glyph, i) => settled2[i] === glyph ? edges[i + 1] - edges[i] : glyph === "" ? 0 : this.glyphWidth(glyph);
-    const startWidths = plan.cells.map(
-      (_, i) => captured[i]?.width ?? this.modelWidths[i] ?? 0
-    );
     const targetWidths = plan.cells.map(
       (cell, i) => settledWidth(glyphOf(cell, cell.land), i)
     );
-    let holdWidths = null;
-    if (this.cellWidth === "tiered") {
-      holdWidths = plan.cells.map(
-        (_, i) => Math.max(startWidths[i], targetWidths[i])
-      );
-    } else if (this.cellWidth === "uniform") {
-      holdWidths = plan.cells.map((cell, i) => {
-        const way = renderer === "scramble" ? [...cell.path, ...splitGlyphs(cell.letters ?? "")] : cell.path;
-        return way.reduce(
-          (widest, glyph) => Math.max(widest, this.glyphWidth(glyph)),
-          Math.max(startWidths[i], targetWidths[i])
-        );
-      });
-    }
+    const startWidths = this.onText ? targetWidths : full.fresh ? this.freshWidths(plan, targetWidths) : plan.cells.map(
+      (_, i) => captured[i]?.width ?? this.modelWidths[i] ?? 0
+    );
     let loopWidth;
     if (plan.loop) {
       const words = plan.cells.flatMap((c) => c.path).join("");
@@ -1489,9 +1549,13 @@ var SplitflapBoard = class {
       plan,
       startWidths,
       targetWidths,
-      holdWidths,
+      steady: this.steady,
+      overhangs: plan.cells.map((cell, i) => {
+        const glyph = glyphOf(cell, cell.land);
+        return this.drawnWidth(glyph, targetWidths[i]) - targetWidths[i];
+      }),
       loopWidth,
-      text: this.options.text,
+      text: this.shown,
       renderer,
       window,
       startMs,
@@ -1504,6 +1568,7 @@ var SplitflapBoard = class {
     if (window > 0) {
       this.playback = next;
       this.inFlightText = next.text;
+      this.inFlightSilent = this.words !== null;
       this.render();
       this.startFrames();
       this.emitStart(next.text);
@@ -1512,6 +1577,20 @@ var SplitflapBoard = class {
       this.render();
       this.finishInstantly(next.text);
     }
+  }
+  /** Each cell as wide as the glyph it opens on: the starting text, as if it had been settled. */
+  freshWidths(plan, targetWidths) {
+    const tiers = this.measured.centred ? widthTiers(
+      this.alphabetWidths(plan.cells.map((c) => c.from).join("")),
+      this.cellWidth === "uniform"
+    ) : null;
+    return plan.cells.map((cell, i) => {
+      if (cell.from === "") return 0;
+      if (cell.from === cell.to) return targetWidths[i];
+      const own = this.glyphWidth(cell.from);
+      if (tiers) return tierWidth(tiers, own);
+      return own + this.kerning(cell.from, plan.cells[i + 1]?.from);
+    });
   }
   time(p, at) {
     const elapsed = Math.max(0, at - p.startMs);
@@ -1542,14 +1621,14 @@ var SplitflapBoard = class {
       this.render();
       if (this.inFlightText !== null) {
         this.inFlightText = null;
-        this.emitEnd(current.text, false);
+        if (!this.inFlightSilent) this.emitEnd(current.text, false);
       }
     }
   };
   // Events
   emitStart(text) {
     const handler = this.options.onTransitionStart;
-    if (handler) queueMicrotask(() => handler({ text }));
+    if (handler && !this.words) queueMicrotask(() => handler({ text }));
   }
   emitEnd(text, interrupted) {
     this.options.onTransitionEnd?.({ text, interrupted });
@@ -1557,6 +1636,7 @@ var SplitflapBoard = class {
   finishInstantly(text) {
     const expected = ++this.generation;
     this.inFlightText = null;
+    if (this.words) return;
     queueMicrotask(() => {
       if (this.generation === expected && !this.destroyed) {
         this.emitEnd(text, false);
@@ -1567,7 +1647,7 @@ var SplitflapBoard = class {
     const text = this.inFlightText;
     if (text === null) return;
     this.inFlightText = null;
-    this.emitEnd(text, true);
+    if (!this.inFlightSilent) this.emitEnd(text, true);
   }
   // Drawing
   /** The colour under the board: what a flap paints so the half it covers never shows through. */
@@ -1618,16 +1698,18 @@ var SplitflapBoard = class {
       const surface = flip ? this.surfaceColor() : "";
       for (let i = 0; i < settled2.length; i++) {
         if (flip) this.fillRect(edges[i], 0, widths[i], h, surface);
-        this.drawGlyph(settled2[i], edges[i], 0, 1, widths[i]);
+        const w = this.drawnWidth(settled2[i], widths[i]);
+        this.drawGlyph(settled2[i], edges[i], 0, 1, w);
       }
       return;
     }
     let x = 0;
     for (let i = 0; i < p.plan.cells.length; i++) {
       const cell = p.plan.cells[i];
-      const w = widths[i];
+      const w = Math.max(0, widths[i] + p.overhangs[i]);
       if (!isMoving(cell, p.window) || t >= cell.delayMs + cell.durationMs && !p.plan.loop) {
-        if (p.renderer === "flip") this.fillRect(x, 0, w, h, p.surface);
+        if (p.renderer === "flip" && !this.onText)
+          this.fillRect(x, 0, w, h, p.surface);
         this.drawGlyph(glyphOf(cell, cell.land), x, 0, 1, w);
       } else {
         ctx.save();
@@ -1642,7 +1724,7 @@ var SplitflapBoard = class {
         } else this.drawFlipCell(cell, x, w, t, h, p.surface, p.presented[i]);
         ctx.restore();
       }
-      x += w;
+      x += widths[i];
     }
   }
   /** Sizes the host to the content and the canvas to the content plus room for the flaps. */
@@ -1935,13 +2017,17 @@ var ATTRIBUTES = [
   "direction",
   "duration",
   "stagger",
+  "max-total-stagger",
   "stagger-order",
   "alphabet",
   "seed",
   "loading",
   "loading-length",
+  "loading-words",
+  "loading-word-ms",
   "content-key",
   "animate-on-mount",
+  "starting-text",
   "reduce-motion",
   "tabular-digits"
 ];
@@ -1957,6 +2043,11 @@ function parseLength(value) {
   if (range2) return { min: Number(range2[1]), max: Number(range2[2]) };
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : void 0;
+}
+function parseWords(value) {
+  const words = value?.split(",").map((word) => word.trim());
+  const given = words?.filter((word) => word !== "");
+  return given?.length ? given : void 0;
 }
 function parseNumber(value) {
   if (value === null || value === "") return void 0;
@@ -1977,6 +2068,7 @@ var SplitflapElement = class extends Base {
   ownText = "";
   alphabetValue;
   loadingLengthValue;
+  loadingWordsValue;
   scheduled = false;
   get text() {
     return this.getAttribute("text") ?? this.ownText;
@@ -1997,6 +2089,14 @@ var SplitflapElement = class extends Base {
   }
   set loadingLength(value) {
     this.loadingLengthValue = value;
+    this.schedule();
+  }
+  /** As a property too, for words with commas in them. */
+  get loadingWords() {
+    return this.loadingWordsValue ?? parseWords(this.getAttribute("loading-words"));
+  }
+  set loadingWords(value) {
+    this.loadingWordsValue = value;
     this.schedule();
   }
   get loading() {
@@ -2055,13 +2155,17 @@ var SplitflapElement = class extends Base {
       direction: get("direction") ?? void 0,
       duration: parseNumber(get("duration")),
       stagger: parseNumber(get("stagger")),
+      maxTotalStagger: parseNumber(get("max-total-stagger")),
       staggerOrder: get("stagger-order") ?? void 0,
       alphabet: this.alphabet,
       seed: parseNumber(get("seed")),
       loading: this.loading,
       loadingLength: this.loadingLength,
+      loadingWords: this.loadingWords,
+      loadingWordMs: parseNumber(get("loading-word-ms")),
       contentKey: get("content-key") ?? void 0,
       animateOnMount: parseFlag(get("animate-on-mount")),
+      startingText: get("starting-text") ?? void 0,
       reduceMotion: reduceMotion === "always" || reduceMotion === "never" ? reduceMotion : "system",
       tabularDigits: parseFlag(get("tabular-digits")),
       onTransitionStart: (detail) => this.dispatchEvent(

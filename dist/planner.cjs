@@ -22,6 +22,7 @@ var planner_exports = {};
 __export(planner_exports, {
   DEFAULT_DURATION_MS: () => DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS: () => DEFAULT_STAGGER_MS,
+  LOADING_OWN_WORD_MS: () => LOADING_OWN_WORD_MS,
   LOADING_WORDS: () => LOADING_WORDS,
   LOADING_WORD_MS: () => LOADING_WORD_MS,
   createBoard: () => createBoard,
@@ -434,14 +435,20 @@ var BOARD_DIRECTION = -2;
 function createBoard() {
   return { revision: 0, cells: [] };
 }
-function drafts(board, text, now) {
-  const chars = splitGlyphs(text);
-  const n = Math.max(chars.length, board.cells.length);
+function drafts(board, input) {
+  const chars = splitGlyphs(input.text);
+  const start = input.startingText === void 0 ? null : splitGlyphs(input.startingText);
+  const n = Math.max(chars.length, (start ?? board.cells).length);
   return Array.from({ length: n }, (_, i) => ({
     i,
     to: chars[i] ?? "",
-    ...originAt(board.cells[i], now)
+    ...start ? { from: start[i] ?? "" } : originAt(board.cells[i], input.now)
   }));
+}
+function staggerFor(input, changed) {
+  const stagger = input.stagger ?? DEFAULT_STAGGER_MS;
+  if (input.maxTotalStagger === void 0 || changed < 2) return stagger;
+  return Math.min(stagger, Math.max(0, input.maxTotalStagger) / (changed - 1));
 }
 function settled(d) {
   const cell = {
@@ -513,15 +520,16 @@ function planTransition(board, input) {
   const transition = input.transition ?? "reel";
   const revision = board.revision + 1;
   const seed = input.seed ?? 1;
-  const all = drafts(board, input.text, input.now);
+  const all = drafts(board, input);
   let cells;
   if (input.instant) {
     cells = all.map((d) => settled({ i: d.i, to: d.to, from: d.to }));
   } else {
+    const changed = all.filter((d) => d.from !== d.to);
     const settings = {
       transition,
       duration: input.duration ?? DEFAULT_DURATION_MS,
-      stagger: input.stagger ?? DEFAULT_STAGGER_MS,
+      stagger: staggerFor(input, changed.length),
       direction: input.direction ?? "random",
       topParity: mulberry32(hash(seed, revision, BOARD_DIRECTION))() < 0.5 ? 0 : 1,
       seed,
@@ -532,7 +540,6 @@ function planTransition(board, input) {
         all.map((d) => d.from + d.to).join("")
       )
     };
-    const changed = all.filter((d) => d.from !== d.to);
     const ordinals = staggerOrdinals(
       changed.length,
       input.staggerOrder ?? "ltr",
@@ -548,6 +555,7 @@ function planTransition(board, input) {
   }
   cells = withoutTrailingBlanks(cells);
   const plan = { v: 1, transition, totalMs: totalMs(cells), cells };
+  if (input.startingText !== void 0 && !input.instant) plan.fresh = true;
   const next = {
     revision,
     cells: cells.map((cell) => ({ cell, startMs: input.now }))
@@ -558,6 +566,7 @@ function planTransition(board, input) {
 // src/planner/loading.ts
 var LOADING_WORD_MS = 430;
 var LOADING_WORDS = 8;
+var LOADING_OWN_WORD_MS = 1200;
 var WORDS_CELL = -2;
 function randomWord(length, s, previous, rng) {
   return Array.from({ length }, (_, i) => {
@@ -649,6 +658,7 @@ function loadingPlan(length, seed, options) {
 0 && (module.exports = {
   DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS,
+  LOADING_OWN_WORD_MS,
   LOADING_WORDS,
   LOADING_WORD_MS,
   createBoard,

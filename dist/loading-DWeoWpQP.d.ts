@@ -22,6 +22,11 @@ type Plan = {
     cells: CellPlan[];
     /** Replay from the start when totalMs elapses (loading plans). */
     loop?: boolean;
+    /**
+     * The cells open on their `from` glyphs as a settled text (`startingText`), whatever the player
+     * had on screen: it starts each cell at that glyph's width and carries nothing over.
+     */
+    fresh?: boolean;
 };
 type CellPlan = {
     i: number;
@@ -77,6 +82,11 @@ type TransitionInput = {
     duration?: number;
     /** Delay between consecutive changed cells in ms (40). */
     stagger?: number;
+    /**
+     * The longest the last changed cell may wait, in ms: a change of many cells takes a shorter
+     * `stagger` to fit, and one of few keeps its own. Every cell still turns for the full `duration`.
+     */
+    maxTotalStagger?: number;
     staggerOrder?: StaggerOrder;
     /** Which way each cell rolls; `random` by default. */
     direction?: Direction;
@@ -86,6 +96,8 @@ type TransitionInput = {
     now: number;
     /** Every cell settles at once: path [to], duration 0. */
     instant?: boolean;
+    /** Turns from this text instead of from what the board shows; `instant` wins over it. */
+    startingText?: string;
 };
 /** One cell as the player is currently playing it. */
 type BoardCell = {
@@ -103,6 +115,8 @@ type Board = {
 
 declare const LOADING_WORD_MS = 430;
 declare const LOADING_WORDS = 8;
+/** How long each of an app's own loading words shows: long enough to be read. */
+declare const LOADING_OWN_WORD_MS = 1200;
 /**
  * How long the loading words are: a number of cells, or a range the lengths are drawn from — the
  * shortest and the longest text the board is waiting for, so the words try on the sizes the real
@@ -132,4 +146,5 @@ declare function loadingPlan(length: LoadingLength, seed: number, options: Loadi
     board: Board;
 };
 
-export { type AlphabetOption as A, type Board as B, type CellPlan as C, type Direction as D, type Easing as E, type LoadingLength as L, type Plan as P, type SplitflapScript as S, type TransitionInput as T, type BoardCell as a, LOADING_WORDS as b, LOADING_WORD_MS as c, type LoadingOptions as d, type SplitflapTransition as e, type StaggerOrder as f, loadingPlan as l };
+export { LOADING_OWN_WORD_MS as b, LOADING_WORDS as c, LOADING_WORD_MS as d, loadingPlan as l };
+export type { AlphabetOption as A, Board as B, CellPlan as C, Direction as D, Easing as E, LoadingLength as L, Plan as P, SplitflapScript as S, TransitionInput as T, BoardCell as a, LoadingOptions as e, SplitflapTransition as f, StaggerOrder as g };

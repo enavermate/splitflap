@@ -55,7 +55,10 @@ import { Splitflap } from '@enavermate/splitflap/react';
   and `uniform`, a station board's fixed cells
 - 🎨 **Styled like text** — font, size, weight, colour and letter spacing come from your CSS
 - 🔁 **Interruptible** — a new text mid-flight continues from where every cell is, without a jump
-- ⏳ **Loading built in** — random words spin while data loads, then the real text lands
+- ⏳ **Loading built in** — random words spin while data loads, or your own turn one into another, then
+  the real text lands
+- 📝 **Plain text that turns** — `turnText` and `SplitflapText` keep ordinary text, with a board over it
+  only while it changes, for screens where any of many words may
 - ♿ **Accessible** — the text stays in the DOM for screen readers, search and copying; the canvas is
   hidden from them, and `prefers-reduced-motion` shows changes at once
 - 🖥️ **Server rendering** — renders as plain text on the server and in jsdom, then animates once
@@ -176,14 +179,71 @@ const board = new SplitflapBoard(document.getElementById('gate')!, {
 board.update({ text: 'LISBOA', transition: 'roll' });
 ```
 
+## 🎚️ From minimal to full
+
+The same board three times: the least it needs, what an app usually sets, and every setting at once.
+
+**Minimal**
+
+```tsx
+<Splitflap text={level} />
+```
+
+**Everyday** — a level from A1 to C2 that never moves sideways and does not animate when the page opens
+
+```tsx
+<Splitflap
+  text={level}
+  transition="reel"
+  cellWidth="uniform"
+  duration={500}
+  stagger={30}
+  animateOnMount={false}
+  className="level"
+/>
+```
+
+**Full** — `flip` and `scramble` take no `direction`
+
+```tsx
+<Splitflap
+  text={level}
+  // How a letter changes
+  transition="reel" // 'reel' | 'roll' | 'flip' | 'scramble'
+  direction="auto" // 'random' | 'auto' | 'up' | 'down'
+  cellWidth="uniform" // 'natural' | 'uniform'
+  alphabet="latin"
+  tabularDigits
+  // How long it takes
+  duration={650}
+  stagger={40}
+  maxTotalStagger={400}
+  staggerOrder="ltr" // 'ltr' | 'rtl' | 'random'
+  seed={7}
+  // The first show, and a reused list row
+  startingText="A1"
+  contentKey={user.id}
+  // While the text is not known yet
+  loading={isLoading}
+  loadingWords={['A1', 'B1', 'C1']} // or loadingLength={2} for random words
+  loadingWordMs={1200}
+  reduceMotion="system" // 'system' | 'always' | 'never'
+  className="level"
+  onTransitionStart={({ text }) => console.log('started', text)}
+  onTransitionEnd={({ text, interrupted }) => console.log(text, interrupted)}
+/>
+```
+
+`<split-flap>` takes the same settings as attributes, and `SplitflapBoard` as options: see [API](#️-api).
+
 ## 🎞️ Transitions
 
-| `transition`       | What every changed letter does                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------- |
-| `reel` _(default)_ | Spins through the alphabet between the old letter and the new one, like a slot machine reel       |
-| `roll`             | Rolls through a few letters: its neighbours when the new one is close, random ones when it is far |
-| `flip`             | Flips over in halves, like a departure board                                                      |
-| `scramble`         | Flickers through random letters of its own script, then locks                                     |
+| `transition`       | What every changed letter does                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `reel` _(default)_ | Spins through the alphabet between the old letter and the new one, like a slot machine reel |
+| `roll`             | Rolls straight from the old letter to the new one, in one step                              |
+| `flip`             | Flips over in halves, like a departure board                                                |
+| `scramble`         | Flickers through random letters of its own script, then locks                               |
 
 `flip` paints its flaps solid so the half they cover never shows through. The board takes their
 colour from the first opaque background around it; pass `surfaceColor` when the background is an
@@ -213,13 +273,17 @@ The React props, the element's attributes and the player's options are the same 
 | `cellWidth`                            | `cell-width`                                                    | per transition | `natural` (`reel`, `roll`), `uniform`                                                              |
 | `direction`                            | `direction`                                                     | `random`       | `reel` and `roll`: `random`, `auto`, `up`, `down`                                                  |
 | `duration`, `stagger`                  | `duration`, `stagger`                                           | 650, 40        | Ms per cell (`flip` takes 1.6×), ms between consecutive changed cells                              |
+| `maxTotalStagger`                      | `max-total-stagger`                                             | —              | The longest the last changed cell may wait, ms: a long change takes a shorter `stagger`            |
 | `staggerOrder`                         | `stagger-order`                                                 | `ltr`          | `ltr`, `rtl`, `random`                                                                             |
 | `alphabet`                             | `alphabet`                                                      | `auto`         | `auto`, a script (`greek`), or `{ letters: '0123456789ABCDEF' }` (attribute: the letters)          |
 | `loading`                              | `loading`                                                       | false          | Random words until it turns false; the real text then lands                                        |
 | `loadingLength`                        | `loading-length`                                                | text ±1        | `6` or `{ min: 4, max: 10 }` (attribute: `4-10`)                                                   |
+| `loadingWords`                         | `loading-words`                                                 | —              | Your own words while loading, in their order, sending no events (attribute: `ventana, ciudad`)     |
+| `loadingWordMs`                        | `loading-word-ms`                                               | 1200 / 430     | Ms each loading word shows: your own / the random ones                                             |
 | `seed`                                 | `seed`                                                          | 1              | The same seed plays the same way                                                                   |
 | `contentKey`                           | `content-key`                                                   | —              | Replans when it changes even if the text did not: a reused list row                                |
 | `animateOnMount`                       | `animate-on-mount`                                              | true           | `false` shows the first text, and the first after `contentKey` changes, at once                    |
+| `startingText`                         | `starting-text`                                                 | —              | The text the first show turns from, instead of an empty board                                      |
 | `reduceMotion`                         | `reduce-motion`                                                 | `system`       | `system` follows `prefers-reduced-motion`; `always`, `never`                                       |
 | `tabularDigits`                        | `tabular-digits`                                                | on             | Digits of one width, so numbers keep still; off with `font-variant-numeric: proportional-nums` too |
 | `onTransitionStart`, `onTransitionEnd` | `splitflap-transition-start`, `splitflap-transition-end` events | —              | `{ text }` and `{ text, interrupted }` (an event's `detail`)                                       |
@@ -228,6 +292,29 @@ The font, size, weight, colour, line height and letter spacing are the element's
 the board cannot observe (a class toggled on an ancestor), call `refresh()` on the element or the
 player; font loading is picked up by itself. `SplitflapBoard` also has `update(options)` and
 `destroy()`, which puts the plain text back.
+
+**Plain text that turns** — an element of ordinary text, with a board over it only while a change
+plays: for pages with hundreds of words, any of which may change. The new text takes its room at once,
+so its neighbours never move, and a longer word leaving is cut at that room.
+
+```ts
+import { turnText } from '@enavermate/splitflap';
+
+turnText(document.querySelector('#word')!, 'ventana', { duration: 450 });
+```
+
+```tsx
+import { SplitflapText } from '@enavermate/splitflap/react';
+
+<SplitflapText text={translated ? 'ventana' : 'window'} duration={450} />;
+```
+
+Both take the options of a change (not the loading and first-show ones, and no `cellWidth`: a letter
+turns in the very place it has in the text, so nothing shifts when the turn starts or ends). A call
+midway continues on the same board; with Reduce Motion, or off the screen, the text just changes.
+`SplitflapText` renders `text`, or `children` in its place when plain text is not enough: a link, an underline.
+The text wraps as any other; a board is one line, so a new text that takes several changes at once,
+without a turn.
 
 **The planner** — `createBoard()`, `planTransition(board, input)` and `loadingPlan(length, seed, options)`
 return every cell's path, timing and direction as plain data

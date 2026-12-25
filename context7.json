@@ -15,6 +15,7 @@
     "Style the board with CSS like text (font, color, letter-spacing, line-height); there are no font or color props",
     "flip and scramble do not accept cellWidth=\"natural\"; direction applies to reel and roll only",
     "The React component is a client component and renders plain text on the server; no dynamic import or ssr:false is needed in Next.js",
+    "For many words that rarely change use turnText or SplitflapText (plain text with a board only while it turns) rather than a board for each",
     "There are no dependencies; do not add an animation library for it. Right-to-left scripts are not supported"
   ]
 }

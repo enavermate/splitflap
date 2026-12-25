@@ -1,4 +1,4 @@
-import { D as Direction, e as SplitflapTransition, L as LoadingLength, f as StaggerOrder, A as AlphabetOption } from './loading-CWmzHYLW.js';
+import { D as Direction, f as SplitflapTransition, L as LoadingLength, g as StaggerOrder, A as AlphabetOption } from './loading-DWeoWpQP.cjs';
 
 /**
  * How wide each cell is. `natural`: a cell moves from the old glyph's width to the new one's, as
@@ -61,14 +61,32 @@ type SplitflapOptions = SplitflapTransitionOptions & {
      * each word a length in that range. Without it the words wander ±1 around the text's length.
      */
     loadingLength?: LoadingLength;
+    /**
+     * The app's own words to show while `loading`, in this order and from the first: each turns into
+     * the next as any change does, and the real text lands from the one on screen. They send no events.
+     * `loadingLength` does not apply to them.
+     */
+    loadingWords?: readonly string[];
+    /** Ms each loading word shows: 1200 for `loadingWords`, 430 for the random ones. */
+    loadingWordMs?: number;
     /** Replans when it changes even if `text` did not (a new item with the same label). */
     contentKey?: string | number;
     /** `false`: the first text, and the first after `contentKey` changes, appears at once. */
     animateOnMount?: boolean;
+    /**
+     * The text the first show turns from — and the first after `contentKey` changes — instead of an
+     * empty board; it wins over `animateOnMount`. Random loading words do not use it.
+     */
+    startingText?: string;
     /** Ms one cell takes (650). */
     duration?: number;
     /** Ms between consecutive changed cells (40). */
     stagger?: number;
+    /**
+     * The longest the last changed cell may wait, in ms: a change of many cells takes a shorter
+     * `stagger` to fit, and one of few keeps its own.
+     */
+    maxTotalStagger?: number;
     staggerOrder?: StaggerOrder;
     alphabet?: AlphabetOption;
     /** The same seed plays the same way. */
@@ -87,4 +105,17 @@ type SplitflapOptions = SplitflapTransitionOptions & {
     clock?: () => number;
 };
 
-export type { SplitflapOptions as S, SplitflapCellWidth as a, SplitflapSteadyCellWidth as b, SplitflapTransitionEndEvent as c, SplitflapTransitionOptions as d, SplitflapTransitionStartEvent as e };
+type Without<P, K extends PropertyKey> = P extends unknown ? Omit<P, K> : never;
+type TurnTextOptions = Without<SplitflapTransitionOptions, 'cellWidth'> & Pick<SplitflapOptions, 'duration' | 'stagger' | 'maxTotalStagger' | 'staggerOrder' | 'alphabet' | 'seed' | 'reduceMotion' | 'tabularDigits' | 'onTransitionStart' | 'onTransitionEnd' | 'clock'>;
+/**
+ * Changes an element's text with one turn of a board over it. The element is plain text before and
+ * after; its new width is taken at once, so its neighbours never move while the letters turn. A call
+ * mid-turn continues from where every letter is. With Reduce Motion, or while the element is off
+ * the screen, the text just changes; so does a text that wraps, since a board is one line.
+ *
+ * Any markup inside the element is replaced by the text, as `textContent` does.
+ */
+declare function turnText(element: HTMLElement, text: string, options?: TurnTextOptions): void;
+
+export { turnText as t };
+export type { SplitflapOptions as S, TurnTextOptions as T, SplitflapCellWidth as a, SplitflapSteadyCellWidth as b, SplitflapTransitionEndEvent as c, SplitflapTransitionOptions as d, SplitflapTransitionStartEvent as e };

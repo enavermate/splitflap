@@ -2,6 +2,7 @@ import "./chunk-AXNBOVSJ.js";
 import {
   DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS,
+  LOADING_OWN_WORD_MS,
   LOADING_WORDS,
   LOADING_WORD_MS,
   createBoard,
@@ -9,10 +10,11 @@ import {
   planTransition,
   splitGlyphs,
   widthGlyphs
-} from "./chunk-6QR3BTCU.js";
+} from "./chunk-25A4XGMM.js";
 export {
   DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS,
+  LOADING_OWN_WORD_MS,
   LOADING_WORDS,
   LOADING_WORD_MS,
   createBoard,

@@ -1,11 +1,12 @@
 import {
+  LOADING_OWN_WORD_MS,
   createBoard,
   ease,
   loadingPlan,
   planTransition,
   splitGlyphs,
   widthGlyphs
-} from "./chunk-6QR3BTCU.js";
+} from "./chunk-25A4XGMM.js";
 
 // src/player/atlas.ts
 var PAGE = 2048;
@@ -107,18 +108,18 @@ function tierWidth(tiers, width) {
   }
   return Math.ceil(width);
 }
-function cellWidths(own, mode, alphabet) {
+function cellWidths(own, mode, kerning, alphabet) {
   let widths;
   if (mode === "tiered" || mode === "uniform") {
     const letters = mode === "uniform" ? [...alphabet(), ...own] : [...alphabet()];
     const tiers = widthTiers(letters, mode === "uniform");
     widths = own.map((w) => tierWidth(tiers, w));
   } else {
-    widths = [...own];
+    widths = own.map((w, i) => Math.max(0, w + kerning(i)));
   }
   return {
     cellWidths: widths,
-    centred: mode === "tiered" || mode === "uniform",
+    centred: mode !== "natural",
     total: widths.reduce((a, b) => a + b, 0)
   };
 }
@@ -146,30 +147,38 @@ var DEFAULT_CELL_WIDTH = {
   roll: "natural",
   scramble: "tiered"
 };
+var ON_TEXT = "on-text";
 function resolveCellWidth(transition, requested) {
+  if (requested === ON_TEXT) return "text";
   const fallback = DEFAULT_CELL_WIDTH[transition ?? "reel"];
   if (requested === "uniform") return "uniform";
   if (requested === "natural" && fallback === "natural") return "natural";
   return fallback;
 }
 var DEFAULT_LOADING_LENGTH = 6;
-function planKey(o) {
+function ownWords(o) {
+  return o.loading && o.loadingWords?.length ? o.loadingWords : null;
+}
+function planKey(o, shown) {
+  const random = (o.loading ?? false) && !ownWords(o);
   return JSON.stringify([
-    o.text,
-    o.loading ?? false,
-    o.loadingLength,
+    shown,
+    random,
+    random ? o.loadingLength : void 0,
+    random ? o.loadingWordMs : void 0,
     o.contentKey,
     o.transition,
     o.duration,
     o.stagger,
+    o.maxTotalStagger,
     o.staggerOrder,
     o.direction,
     o.alphabet,
     o.seed
   ]);
 }
-function makePlan(board, o, now2, firstShow) {
-  if (o.loading) {
+function makePlan(board, o, shown, now2, firstShow) {
+  if (o.loading && !ownWords(o)) {
     return loadingPlan(
       o.loadingLength ?? (splitGlyphs(o.text).length || DEFAULT_LOADING_LENGTH),
       o.seed ?? 1,
@@ -177,22 +186,25 @@ function makePlan(board, o, now2, firstShow) {
         now: now2,
         alphabet: o.alphabet,
         text: o.text,
+        wordMs: o.loadingWordMs,
         transition: o.transition,
         exactLength: typeof o.loadingLength === "number"
       }
     );
   }
   return planTransition(board, {
-    text: o.text,
+    text: shown,
     now: now2,
     transition: o.transition,
     duration: o.duration,
     stagger: o.stagger,
+    maxTotalStagger: o.maxTotalStagger,
     staggerOrder: o.staggerOrder,
     direction: o.direction,
     alphabet: o.alphabet,
     seed: o.seed,
-    instant: o.animateOnMount === false && firstShow
+    startingText: firstShow ? o.startingText : void 0,
+    instant: firstShow && o.animateOnMount === false && o.startingText === void 0
   });
 }
 
@@ -412,19 +424,11 @@ function widthAt(w, i, t) {
     const next = w.loopWidth(glyphOf(cell, k + 1), i);
     return here + (next - here) * easeValue("inOut", s - k);
   }
-  if (w.holdWidths) {
-    const hold = w.holdWidths[i] ?? target;
-    const begin = cell.delayMs;
-    const open = cell.durationMs / 6;
-    const land = begin + cell.durationMs;
-    const close = land + cell.durationMs * (WIDTH_WINDOW - 1);
-    if (t <= begin || cell.durationMs <= 0) return t <= begin ? start : target;
-    if (t < begin + open) {
-      return start + (hold - start) * easeValue("inOut", (t - begin) / open);
-    }
-    if (t < land) return hold;
-    if (t >= close) return target;
-    return hold + (target - hold) * easeValue("inOut", (t - land) / (close - land));
+  if (w.steady && cell.durationMs > 0) {
+    const part = cell.durationMs / 6;
+    const from = cell.delayMs + (target > 0 ? 0 : cell.durationMs - part);
+    const p = easeValue("inOut", Math.min(1, Math.max(0, (t - from) / part)));
+    return start + (target - start) * p;
   }
   const span = cell.durationMs * WIDTH_WINDOW;
   if (t < cell.delayMs) return start;
@@ -503,6 +507,13 @@ var SplitflapBoard = class {
   modelWidths = [];
   playback = null;
   inFlightText = null;
+  /** What moves is a loading word of the app's own: it sends no events. */
+  inFlightSilent = false;
+  /** The app's own loading words, while they show; `word` counts through them. */
+  words = null;
+  word = 0;
+  wordTimer;
+  wordMs = 0;
   generation = 0;
   frame = 0;
   destroyed = false;
@@ -590,20 +601,45 @@ var SplitflapBoard = class {
       return;
     }
     this.label.textContent = options.text;
+    this.updateWords();
+    this.show();
+  }
+  /** The text, or the loading word in its place. */
+  get shown() {
+    return this.words ? this.words[this.word % this.words.length] : this.options.text;
+  }
+  updateWords() {
+    const words = ownWords(this.options);
+    if (words && !this.words) this.word = 0;
+    this.words = words;
+    const ms = words && words.length > 1 ? this.options.loadingWordMs ?? LOADING_OWN_WORD_MS : 0;
+    if (ms === this.wordMs) return;
+    this.wordMs = ms;
+    clearInterval(this.wordTimer);
+    if (ms > 0) {
+      this.wordTimer = setInterval(() => {
+        this.word++;
+        this.show();
+      }, ms);
+    }
+  }
+  /** Plans and plays what `shown` turned into, if anything changed. */
+  show() {
+    const { options, shown } = this;
     const restyled = this.readStyle();
     this.cellWidth = resolveCellWidth(options.transition, options.cellWidth);
-    this.textGlyphs = splitGlyphs(options.text);
+    this.textGlyphs = splitGlyphs(shown);
     const remeasured = this.remeasure();
-    const key = planKey(options);
+    const key = planKey(options, shown);
     if (key !== this.plannedKey) {
       const firstShow = this.plannedKey === null || this.plannedContentKey !== options.contentKey;
       this.plannedKey = key;
       this.plannedContentKey = options.contentKey;
       const startMs = this.now();
-      const result = makePlan(this.board, options, startMs, firstShow);
+      const result = makePlan(this.board, options, shown, startMs, firstShow);
       this.board = result.board;
       this.styleTransition = result.plan.transition;
-      if (result.plan.v > 1 || result.plan.cells.length < this.textGlyphs.length) {
+      if (result.plan.v > 1 || !result.plan.loop && result.plan.cells.length < this.textGlyphs.length) {
         this.showTextInstantly(true);
       } else {
         this.playPlan(result.plan, startMs);
@@ -621,6 +657,7 @@ var SplitflapBoard = class {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    clearInterval(this.wordTimer);
     this.stopFrames();
     this.interruptIfInFlight();
     this.resizeObserver?.disconnect();
@@ -710,6 +747,27 @@ var SplitflapBoard = class {
     }
     return this.advance(glyph);
   }
+  /** How much closer (negative) or further apart the font sets two glyphs than their advances say. */
+  kerning(glyph, next) {
+    if (!next || this.style.tabular && (isDigit(glyph) || isDigit(next))) {
+      return 0;
+    }
+    return this.advance(glyph + next) - this.advance(glyph) - this.advance(next);
+  }
+  /** `tiered` and `uniform`: cells with room to spare. */
+  get steady() {
+    return this.cellWidth === "tiered" || this.cellWidth === "uniform";
+  }
+  get onText() {
+    return this.cellWidth === "text";
+  }
+  /**
+   * The room a settled glyph is drawn in: its own width where cells are as tight as the text — a
+   * kerned «T» reaches over the «o» after it.
+   */
+  drawnWidth(glyph, cell) {
+    return this.steady ? cell : this.glyphWidth(glyph);
+  }
   alphabetWidths(text) {
     const letters = widthGlyphs(text);
     return cached(
@@ -719,13 +777,14 @@ var SplitflapBoard = class {
     );
   }
   remeasure() {
-    const text = this.options.text;
+    const text = this.shown;
     const key = `${text}\0${this.cellWidth}\0${this.style.key}`;
     if (key === this.measuredKey) return false;
     this.measuredKey = key;
     this.measured = cellWidths(
       this.textGlyphs.map((g) => this.glyphWidth(g)),
       this.cellWidth,
+      (i) => this.kerning(this.textGlyphs[i], this.textGlyphs[i + 1]),
       () => this.alphabetWidths(text)
     );
     this.visible = this.visibleGlyphCount();
@@ -761,9 +820,15 @@ var SplitflapBoard = class {
   }
   /** A new font, size or room: settled text shows at once, loading words start over. */
   restyled() {
-    if (this.options.loading) {
+    if (this.options.loading && !this.words) {
       const startMs = this.now();
-      const result = makePlan(this.board, this.options, startMs, false);
+      const result = makePlan(
+        this.board,
+        this.options,
+        this.shown,
+        startMs,
+        false
+      );
       this.board = result.board;
       this.playPlan(result.plan, startMs);
     } else {
@@ -802,45 +867,33 @@ var SplitflapBoard = class {
   /** The final text with no motion: Reduce Motion, an unreadable plan, or a new font or size. */
   showTextInstantly(notify) {
     this.interruptIfInFlight();
+    if (this.destroyed) return;
     this.stopFrames();
     this.playback = null;
     const settled = this.settledGlyphs();
     const edges = this.settledEdges(settled);
     this.modelWidths = settled.map((_, i) => edges[i + 1] - edges[i]);
     this.render();
-    if (notify) this.finishInstantly(this.options.text);
+    if (notify) this.finishInstantly(this.shown);
   }
   playPlan(full, startMs) {
     const renderer = rendererFor(full.transition);
     const previous = this.playback;
-    const captured = previous && this.inFlightText !== null ? this.capturePresented(previous, renderer, startMs) : [];
+    const captured = previous && this.inFlightText !== null && !full.fresh ? this.capturePresented(previous, renderer, startMs) : [];
     this.interruptIfInFlight();
+    if (this.destroyed) return;
     this.generation++;
     const plan = this.visible >= 0 ? truncatePlan(full, this.visible + 1, ELLIPSIS) : full;
     const settled = this.settledGlyphs();
     const edges = this.settledEdges(settled);
     const window = playWindow(plan, this.reduceMotion());
     const settledWidth = (glyph, i) => settled[i] === glyph ? edges[i + 1] - edges[i] : glyph === "" ? 0 : this.glyphWidth(glyph);
-    const startWidths = plan.cells.map(
-      (_, i) => captured[i]?.width ?? this.modelWidths[i] ?? 0
-    );
     const targetWidths = plan.cells.map(
       (cell, i) => settledWidth(glyphOf(cell, cell.land), i)
     );
-    let holdWidths = null;
-    if (this.cellWidth === "tiered") {
-      holdWidths = plan.cells.map(
-        (_, i) => Math.max(startWidths[i], targetWidths[i])
-      );
-    } else if (this.cellWidth === "uniform") {
-      holdWidths = plan.cells.map((cell, i) => {
-        const way = renderer === "scramble" ? [...cell.path, ...splitGlyphs(cell.letters ?? "")] : cell.path;
-        return way.reduce(
-          (widest, glyph) => Math.max(widest, this.glyphWidth(glyph)),
-          Math.max(startWidths[i], targetWidths[i])
-        );
-      });
-    }
+    const startWidths = this.onText ? targetWidths : full.fresh ? this.freshWidths(plan, targetWidths) : plan.cells.map(
+      (_, i) => captured[i]?.width ?? this.modelWidths[i] ?? 0
+    );
     let loopWidth;
     if (plan.loop) {
       const words = plan.cells.flatMap((c) => c.path).join("");
@@ -858,9 +911,13 @@ var SplitflapBoard = class {
       plan,
       startWidths,
       targetWidths,
-      holdWidths,
+      steady: this.steady,
+      overhangs: plan.cells.map((cell, i) => {
+        const glyph = glyphOf(cell, cell.land);
+        return this.drawnWidth(glyph, targetWidths[i]) - targetWidths[i];
+      }),
       loopWidth,
-      text: this.options.text,
+      text: this.shown,
       renderer,
       window,
       startMs,
@@ -873,6 +930,7 @@ var SplitflapBoard = class {
     if (window > 0) {
       this.playback = next;
       this.inFlightText = next.text;
+      this.inFlightSilent = this.words !== null;
       this.render();
       this.startFrames();
       this.emitStart(next.text);
@@ -881,6 +939,20 @@ var SplitflapBoard = class {
       this.render();
       this.finishInstantly(next.text);
     }
+  }
+  /** Each cell as wide as the glyph it opens on: the starting text, as if it had been settled. */
+  freshWidths(plan, targetWidths) {
+    const tiers = this.measured.centred ? widthTiers(
+      this.alphabetWidths(plan.cells.map((c) => c.from).join("")),
+      this.cellWidth === "uniform"
+    ) : null;
+    return plan.cells.map((cell, i) => {
+      if (cell.from === "") return 0;
+      if (cell.from === cell.to) return targetWidths[i];
+      const own = this.glyphWidth(cell.from);
+      if (tiers) return tierWidth(tiers, own);
+      return own + this.kerning(cell.from, plan.cells[i + 1]?.from);
+    });
   }
   time(p, at) {
     const elapsed = Math.max(0, at - p.startMs);
@@ -911,14 +983,14 @@ var SplitflapBoard = class {
       this.render();
       if (this.inFlightText !== null) {
         this.inFlightText = null;
-        this.emitEnd(current.text, false);
+        if (!this.inFlightSilent) this.emitEnd(current.text, false);
       }
     }
   };
   // Events
   emitStart(text) {
     const handler = this.options.onTransitionStart;
-    if (handler) queueMicrotask(() => handler({ text }));
+    if (handler && !this.words) queueMicrotask(() => handler({ text }));
   }
   emitEnd(text, interrupted) {
     this.options.onTransitionEnd?.({ text, interrupted });
@@ -926,6 +998,7 @@ var SplitflapBoard = class {
   finishInstantly(text) {
     const expected = ++this.generation;
     this.inFlightText = null;
+    if (this.words) return;
     queueMicrotask(() => {
       if (this.generation === expected && !this.destroyed) {
         this.emitEnd(text, false);
@@ -936,7 +1009,7 @@ var SplitflapBoard = class {
     const text = this.inFlightText;
     if (text === null) return;
     this.inFlightText = null;
-    this.emitEnd(text, true);
+    if (!this.inFlightSilent) this.emitEnd(text, true);
   }
   // Drawing
   /** The colour under the board: what a flap paints so the half it covers never shows through. */
@@ -987,16 +1060,18 @@ var SplitflapBoard = class {
       const surface = flip ? this.surfaceColor() : "";
       for (let i = 0; i < settled.length; i++) {
         if (flip) this.fillRect(edges[i], 0, widths[i], h, surface);
-        this.drawGlyph(settled[i], edges[i], 0, 1, widths[i]);
+        const w = this.drawnWidth(settled[i], widths[i]);
+        this.drawGlyph(settled[i], edges[i], 0, 1, w);
       }
       return;
     }
     let x = 0;
     for (let i = 0; i < p.plan.cells.length; i++) {
       const cell = p.plan.cells[i];
-      const w = widths[i];
+      const w = Math.max(0, widths[i] + p.overhangs[i]);
       if (!isMoving(cell, p.window) || t >= cell.delayMs + cell.durationMs && !p.plan.loop) {
-        if (p.renderer === "flip") this.fillRect(x, 0, w, h, p.surface);
+        if (p.renderer === "flip" && !this.onText)
+          this.fillRect(x, 0, w, h, p.surface);
         this.drawGlyph(glyphOf(cell, cell.land), x, 0, 1, w);
       } else {
         ctx.save();
@@ -1011,7 +1086,7 @@ var SplitflapBoard = class {
         } else this.drawFlipCell(cell, x, w, t, h, p.surface, p.presented[i]);
         ctx.restore();
       }
-      x += w;
+      x += widths[i];
     }
   }
   /** Sizes the host to the content and the canvas to the content plus room for the flaps. */
@@ -1272,5 +1347,6 @@ var SplitflapBoard = class {
 };
 
 export {
+  ON_TEXT,
   SplitflapBoard
 };

@@ -1,7 +1,7 @@
 import {
   SplitflapBoard
-} from "./chunk-L4NHPYXD.js";
-import "./chunk-6QR3BTCU.js";
+} from "./chunk-U7HDCSQU.js";
+import "./chunk-25A4XGMM.js";
 
 // src/element.ts
 var SCRIPTS = /* @__PURE__ */ new Set([
@@ -36,13 +36,17 @@ var ATTRIBUTES = [
   "direction",
   "duration",
   "stagger",
+  "max-total-stagger",
   "stagger-order",
   "alphabet",
   "seed",
   "loading",
   "loading-length",
+  "loading-words",
+  "loading-word-ms",
   "content-key",
   "animate-on-mount",
+  "starting-text",
   "reduce-motion",
   "tabular-digits"
 ];
@@ -58,6 +62,11 @@ function parseLength(value) {
   if (range) return { min: Number(range[1]), max: Number(range[2]) };
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : void 0;
+}
+function parseWords(value) {
+  const words = value?.split(",").map((word) => word.trim());
+  const given = words?.filter((word) => word !== "");
+  return given?.length ? given : void 0;
 }
 function parseNumber(value) {
   if (value === null || value === "") return void 0;
@@ -78,6 +87,7 @@ var SplitflapElement = class extends Base {
   ownText = "";
   alphabetValue;
   loadingLengthValue;
+  loadingWordsValue;
   scheduled = false;
   get text() {
     return this.getAttribute("text") ?? this.ownText;
@@ -98,6 +108,14 @@ var SplitflapElement = class extends Base {
   }
   set loadingLength(value) {
     this.loadingLengthValue = value;
+    this.schedule();
+  }
+  /** As a property too, for words with commas in them. */
+  get loadingWords() {
+    return this.loadingWordsValue ?? parseWords(this.getAttribute("loading-words"));
+  }
+  set loadingWords(value) {
+    this.loadingWordsValue = value;
     this.schedule();
   }
   get loading() {
@@ -156,13 +174,17 @@ var SplitflapElement = class extends Base {
       direction: get("direction") ?? void 0,
       duration: parseNumber(get("duration")),
       stagger: parseNumber(get("stagger")),
+      maxTotalStagger: parseNumber(get("max-total-stagger")),
       staggerOrder: get("stagger-order") ?? void 0,
       alphabet: this.alphabet,
       seed: parseNumber(get("seed")),
       loading: this.loading,
       loadingLength: this.loadingLength,
+      loadingWords: this.loadingWords,
+      loadingWordMs: parseNumber(get("loading-word-ms")),
       contentKey: get("content-key") ?? void 0,
       animateOnMount: parseFlag(get("animate-on-mount")),
+      startingText: get("starting-text") ?? void 0,
       reduceMotion: reduceMotion === "always" || reduceMotion === "never" ? reduceMotion : "system",
       tabularDigits: parseFlag(get("tabular-digits")),
       onTransitionStart: (detail) => this.dispatchEvent(
