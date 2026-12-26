@@ -1,7 +1,7 @@
 import {
   SplitflapBoard
-} from "./chunk-2TL5HKKL.js";
-import "./chunk-25A4XGMM.js";
+} from "./chunk-OAZ5OKME.js";
+import "./chunk-KDTKXBNM.js";
 
 // src/element.ts
 var SCRIPTS = /* @__PURE__ */ new Set([

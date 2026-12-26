@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.7.0](https://github.com/enavermate/splitflap/compare/v0.6.1...v0.7.0) — 2026-12-26
+
+### Added
+
+- `text-transform`: the board draws its letters in the case your CSS asks for, by the rules of the
+  browser and the language of the page, and so do `turnText` and `SplitflapText`. The starting text and
+  the loading words follow it too. Events, screen readers and copying keep the text you gave. A page
+  that already sets `text-transform` around a board will now see it applied
+
+### Fixed
+
+- A board inside a scaled element, or in a dialog that opens with a zoom, shows its whole text; it
+  used to stay cut with "…". `turnText` and `SplitflapText` turn at the right size there too
+- A line of a thousand letters no longer freezes the page
+- `padding` on the board's element moves the letters in, as it does with ordinary text
+- After a browser zoom, or on a screen of another density, the letters are sharp again
+- A font or a width that changed while the board was hidden counts once it is shown
+- A new text given from `onTransitionEnd` of an interrupted turn is the one the board turns to
+- A new font, colour or width no longer reports a transition; a turn it cuts short reports its end
+- `turnText` and `SplitflapText` hold a Latin word at the right edge on a right-to-left page
+- A misspelt `transition` or `stagger-order` falls back to the default instead of leaving no text
+- `font-variant-numeric: tabular-nums` and `font-feature-settings` in the CSS count for every letter:
+  with Inter, whose hyphen widens too, «2026-12-26» stands as it does in the text beside it
+- `font-size: 0` no longer throws, and `destroy()` leaves the last text even when it is empty
+
 ## [0.6.1](https://github.com/enavermate/splitflap/compare/v0.6.0...v0.6.1) — 2026-12-26
 
 ### Fixed

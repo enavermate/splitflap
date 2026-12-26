@@ -1,8 +1,8 @@
 import * as react from 'react';
 import { HTMLAttributes, CSSProperties, ReactNode } from 'react';
 import { SplitflapOptions, TurnTextOptions } from './index.cjs';
-export { a as SplitflapCellWidth, b as SplitflapSteadyCellWidth, c as SplitflapTransitionEndEvent, e as SplitflapTransitionStartEvent } from './turn-BkVbctfM.cjs';
-import './loading-DWeoWpQP.cjs';
+export { a as SplitflapCellWidth, b as SplitflapSteadyCellWidth, c as SplitflapTransitionEndEvent, e as SplitflapTransitionStartEvent } from './turn-CREUspht.cjs';
+import './loading-O8rJF8xz.cjs';
 
 type SpanAttributes = Omit<HTMLAttributes<HTMLSpanElement>, 'children' | 'onTransitionStart' | 'onTransitionEnd'>;
 type SplitflapProps = SplitflapOptions & Omit<SpanAttributes, 'style'> & {

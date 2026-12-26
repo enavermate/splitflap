@@ -53,7 +53,7 @@ import { Splitflap } from '@enavermate/splitflap/react';
   character still changes, in one step. Flags, emoji and Indic syllables stay whole in one cell
 - 📏 **Cells that keep still** — tabular digits by default, and two cell widths: text-like `natural`
   and `uniform`, a station board's fixed cells
-- 🎨 **Styled like text** — font, size, weight, colour and letter spacing come from your CSS
+- 🎨 **Styled like text** — font, size, weight, colour, letter spacing and case come from your CSS
 - 🔁 **Interruptible** — a new text mid-flight continues from where every cell is, without a jump
 - ⏳ **Loading built in** — random words spin while data loads, or your own turn one into another, then
   the real text lands
@@ -288,8 +288,8 @@ The React props, the element's attributes and the player's options are the same 
 | `tabularDigits`                        | `tabular-digits`                                                | on             | Digits of one width, so numbers keep still; off with `font-variant-numeric: proportional-nums` too |
 | `onTransitionStart`, `onTransitionEnd` | `splitflap-transition-start`, `splitflap-transition-end` events | —              | `{ text }` and `{ text, interrupted }` (an event's `detail`)                                       |
 
-The font, size, weight, colour, line height and letter spacing are the element's CSS. After a change
-the board cannot observe (a class toggled on an ancestor), call `refresh()` on the element or the
+The font, size, weight, colour, line height, letter spacing and letter case (`text-transform`) are the
+element's CSS; events and screen readers keep the text you gave. After a change the board cannot observe (a class toggled on an ancestor), call `refresh()` on the element or the
 player; font loading is picked up by itself. `SplitflapBoard` also has `update(options)` and
 `destroy()`, which puts the plain text back.
 

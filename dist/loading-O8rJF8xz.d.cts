@@ -140,6 +140,8 @@ type LoadingOptions = {
      * cell and shift what stands next to it. A range is always drawn from as given.
      */
     exactLength?: boolean;
+    /** The words come in capitals; without it they do when all of `text` is. */
+    capitals?: boolean;
 };
 declare function loadingPlan(length: LoadingLength, seed: number, options: LoadingOptions): {
     plan: Plan;

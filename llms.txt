@@ -30,7 +30,7 @@ import { Splitflap } from '@enavermate/splitflap/react';
 
 **Plain text that turns.** `turnText(element, 'new text', { duration: 450 })` from `@enavermate/splitflap`, or `<SplitflapText text={word} />` from `@enavermate/splitflap/react`: ordinary text, with a board over it only while it changes. For pages with many words. It wraps like any text; a new text that takes several lines changes at once, without a turn.
 
-**Styling.** Font, size, weight, colour, line height and letter spacing come from the element's CSS. Call `refresh()` after a style change the board cannot observe.
+**Styling.** Font, size, weight, colour, line height, letter spacing and letter case (`text-transform`) come from the element's CSS; events keep the text as given. Call `refresh()` after a style change the board cannot observe.
 
 **Rendering.** A canvas inside the host element, hidden from assistive technology; the text stays in the DOM. On a server and in jsdom/happy-dom (no canvas) it renders plain text.
 

@@ -10,7 +10,7 @@ import {
   planTransition,
   splitGlyphs,
   widthGlyphs
-} from "./chunk-25A4XGMM.js";
+} from "./chunk-KDTKXBNM.js";
 export {
   DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS,

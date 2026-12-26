@@ -1,7 +1,7 @@
-import { S as SplitflapOptions } from './turn-BvnhUsxT.js';
-export { a as SplitflapCellWidth, b as SplitflapSteadyCellWidth, c as SplitflapTransitionEndEvent, d as SplitflapTransitionOptions, e as SplitflapTransitionStartEvent, T as TurnTextOptions, t as turnText } from './turn-BvnhUsxT.js';
+import { S as SplitflapOptions } from './turn-DC4hxT-A.js';
+export { a as SplitflapCellWidth, b as SplitflapSteadyCellWidth, c as SplitflapTransitionEndEvent, d as SplitflapTransitionOptions, e as SplitflapTransitionStartEvent, T as TurnTextOptions, t as turnText } from './turn-DC4hxT-A.js';
 export { DEFAULT_DURATION_MS, DEFAULT_STAGGER_MS, createBoard, planTransition, splitGlyphs, widthGlyphs } from './planner.js';
-export { A as AlphabetOption, B as Board, a as BoardCell, C as CellPlan, D as Direction, E as Easing, b as LOADING_OWN_WORD_MS, c as LOADING_WORDS, d as LOADING_WORD_MS, L as LoadingLength, e as LoadingOptions, P as Plan, S as SplitflapScript, f as SplitflapTransition, g as StaggerOrder, T as TransitionInput, l as loadingPlan } from './loading-DWeoWpQP.js';
+export { A as AlphabetOption, B as Board, a as BoardCell, C as CellPlan, D as Direction, E as Easing, b as LOADING_OWN_WORD_MS, c as LOADING_WORDS, d as LOADING_WORD_MS, L as LoadingLength, e as LoadingOptions, P as Plan, S as SplitflapScript, f as SplitflapTransition, g as StaggerOrder, T as TransitionInput, l as loadingPlan } from './loading-O8rJF8xz.js';
 
 declare class SplitflapBoard {
     private readonly host;
@@ -11,13 +11,17 @@ declare class SplitflapBoard {
     private readonly strut;
     private readonly resizeObserver;
     private readonly motionQuery;
-    private readonly restoreText;
+    /** Matches while the screen keeps its pixel density. */
+    private densityQuery;
     private options;
     private board;
     private plannedKey;
     private plannedContentKey;
     private style;
     private cellWidth;
+    /** The letters drawn for `shown`: in the case the CSS asks for. Events and the label keep the text. */
+    private drawn;
+    private plannedDrawn;
     private textGlyphs;
     private measured;
     private measuredKey;
@@ -25,6 +29,8 @@ declare class SplitflapBoard {
     /** Width the host's container allows, or Infinity while the whole text fits. */
     private available;
     private requestedWidth;
+    private asked;
+    private maxWidth;
     private observedHeight;
     /** The host has no computed style yet (it is outside the document): shown once it has one. */
     private waiting;
@@ -36,6 +42,8 @@ declare class SplitflapBoard {
     private modelWidths;
     private playback;
     private inFlightText;
+    /** Loading words start over in a new font or room: nothing began or ended for the app. */
+    private restarting;
     /** What moves is a loading word of the app's own: it sends no events. */
     private inFlightSilent;
     /** The app's own loading words, while they show; `word` counts through them. */
@@ -61,14 +69,21 @@ declare class SplitflapBoard {
     destroy(): void;
     private now;
     private onFonts;
+    /** The page was zoomed, or the window moved to another screen: the letters are drawn anew. */
+    private onDensity;
+    private watchDensity;
     /** Whether the style changed; null when there is none to read, as outside the document. */
     private readStyle;
     /** The style key the canvas context holds now; a resize of the canvas resets the context. */
     private appliedFont;
     private readonly masks;
     private applyFont;
-    /** A glyph's own advance in the board's font. */
+    /** A glyph's own advance in the board's font, as the page sets it. */
     private advance;
+    /** The advance of a glyph as the canvas paints it. */
+    private paintedAdvance;
+    /** A feature may widen any glyph, as `tabular-nums` does Inter's hyphen. */
+    private pageAdvance;
     /** The advance a glyph takes in a line: with tabular digits, every digit as wide as the widest. */
     private glyphWidth;
     /** How much closer (negative) or further apart the font sets two glyphs than their advances say. */
@@ -82,9 +97,12 @@ declare class SplitflapBoard {
      */
     private drawnWidth;
     private alphabetWidths;
+    private letterCase;
     private remeasure;
     private visibleGlyphCount;
     private onResize;
+    /** How much of the text the container has room for, once the host has asked for its width. */
+    private readRoom;
     /** A new font, size or room: settled text shows at once, loading words start over. */
     private restyled;
     /** What the board shows at rest: the text, or the part that fits and «…». */
@@ -106,20 +124,29 @@ declare class SplitflapBoard {
     private emitStart;
     private emitEnd;
     private finishInstantly;
+    /** Ends what plays; false when the app's handler destroyed the board or gave it a newer text. */
+    private takeOver;
     private interruptIfInFlight;
     /** The colour under the board: what a flap paints so the half it covers never shows through. */
     private surfaceColor;
     private render;
-    /** Sizes the host to the content and the canvas to the content plus room for the flaps. */
+    private requestWidth;
+    /** Sizes the canvas to the content plus room for the flaps. */
     private resize;
     private fillRect;
-    /** `w`: the cell's width now; centred boards and tabular digits centre the glyph in it. */
+    /** Centred boards and tabular digits centre a glyph in its cell. */
+    private centres;
+    /** From the left of a cell to where the canvas paints the glyph. */
+    private inset;
+    /** `w`: the cell's width now. */
     private drawGlyph;
     /**
      * A glyph painted once in the board's font and colour, with room around its line for marks and
      * swashes that reach past it: fillText for every glyph of every frame was most of a drum's cost.
      */
     private glyphTile;
+    /** Paints a glyph on its tile of `width` by `height` device pixels. */
+    private paintGlyph;
     private drawDrumCell;
     /** The drum's fade in one of MASK_LEVELS strengths, as the Android player keeps it. */
     private maskGradient;

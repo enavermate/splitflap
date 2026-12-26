@@ -1,10 +1,10 @@
 import "./chunk-AXNBOVSJ.js";
 import {
   turnText
-} from "./chunk-ZEXEKCHH.js";
+} from "./chunk-77EPB2O6.js";
 import {
   SplitflapBoard
-} from "./chunk-2TL5HKKL.js";
+} from "./chunk-OAZ5OKME.js";
 import {
   DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS,
@@ -16,7 +16,7 @@ import {
   planTransition,
   splitGlyphs,
   widthGlyphs
-} from "./chunk-25A4XGMM.js";
+} from "./chunk-KDTKXBNM.js";
 export {
   DEFAULT_DURATION_MS,
   DEFAULT_STAGGER_MS,

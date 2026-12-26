@@ -355,6 +355,9 @@ function alphabetPath(from, to, ctx, flip) {
   if (!st) return oneStep(from, to);
   return through(from, randomLetters(3, st, to, ctx.rng), to);
 }
+function knownTransition(transition) {
+  return transition === "roll" || transition === "flip" || transition === "scramble" ? transition : "reel";
+}
 function cellPath(transition, from, to, ctx) {
   switch (transition) {
     case "roll":
@@ -466,12 +469,13 @@ function settled(d) {
 }
 function staggerOrdinals(count, order, seed) {
   switch (order) {
-    case "ltr":
-      return Array.from({ length: count }, (_, i) => i);
     case "rtl":
       return Array.from({ length: count }, (_, i) => count - 1 - i);
     case "random":
       return permutation(mulberry32(seed), count);
+    // 'ltr', and whatever plain JavaScript or an HTML attribute spells wrong.
+    default:
+      return Array.from({ length: count }, (_, i) => i);
   }
 }
 function forcedDir(s, i, dir) {
@@ -517,7 +521,7 @@ function totalMs(cells) {
   return cells.reduce((max, c) => Math.max(max, c.delayMs + c.durationMs), 0);
 }
 function planTransition(board, input) {
-  const transition = input.transition ?? "reel";
+  const transition = knownTransition(input.transition);
   const revision = board.revision + 1;
   const seed = input.seed ?? 1;
   const all = drafts(board, input);
@@ -609,7 +613,7 @@ function loadingPlan(length, seed, options) {
   );
   const glyphs = splitGlyphs(options.text ?? "");
   const letters2 = glyphs.filter((g) => g.toLowerCase() !== g.toUpperCase());
-  const capitals = letters2.length > 0 && letters2.every(isUpperCase);
+  const capitals = options.capitals || letters2.length > 0 && letters2.every(isUpperCase);
   const words = randomWords(
     length,
     wordScript(scripts, options.alphabet, glyphs),
@@ -639,7 +643,7 @@ function loadingPlan(length, seed, options) {
   });
   const plan = {
     v: 1,
-    transition: options.transition ?? "reel",
+    transition: knownTransition(options.transition),
     totalMs: durationMs,
     cells,
     loop: true

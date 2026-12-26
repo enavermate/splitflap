@@ -1,4 +1,4 @@
-import { D as Direction, f as SplitflapTransition, L as LoadingLength, g as StaggerOrder, A as AlphabetOption } from './loading-DWeoWpQP.js';
+import { D as Direction, f as SplitflapTransition, L as LoadingLength, g as StaggerOrder, A as AlphabetOption } from './loading-O8rJF8xz.cjs';
 
 /**
  * How wide each cell is. `natural`: a cell moves from the old glyph's width to the new one's, as

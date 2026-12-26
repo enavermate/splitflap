@@ -1,7 +1,7 @@
 import {
   ON_TEXT,
   SplitflapBoard
-} from "./chunk-2TL5HKKL.js";
+} from "./chunk-OAZ5OKME.js";
 
 // src/player/turn.ts
 var turnings = /* @__PURE__ */ new WeakMap();
@@ -77,12 +77,16 @@ function place(element, stage, host) {
   const box = element.getBoundingClientRect();
   const text = textOf(element, stage).getBoundingClientRect();
   const anchor = anchorOf(getComputedStyle(element));
+  Object.assign(stage.style, { width: "1000px", height: "1000px" });
+  const thousand = stage.getBoundingClientRect();
+  const x = thousand.width / 1e3 || 1;
+  const y = thousand.height / 1e3 || 1;
   Object.assign(stage.style, {
     position: "absolute",
-    left: `${text.left - box.left - element.clientLeft}px`,
-    top: `${text.top - box.top - element.clientTop}px`,
-    width: `${text.width}px`,
-    height: `${text.height}px`,
+    left: `${(text.left - box.left) / x - element.clientLeft}px`,
+    top: `${(text.top - box.top) / y - element.clientTop}px`,
+    width: `${text.width / x}px`,
+    height: `${text.height / y}px`,
     // A longer word leaving would lie over the neighbours, so it is cut at the new one's room.
     clipPath: "inset(-100% -0.5px)",
     visibility: "visible",
@@ -109,7 +113,8 @@ function endTurn(element) {
 function anchorOf(style) {
   if (style.textAlign === "center" || style.textAlign === "-webkit-center")
     return 0.5;
-  return style.textAlign === "right" || style.textAlign === "end" ? 1 : 0;
+  const end = style.direction === "rtl" ? "start" : "end";
+  return style.textAlign === "right" || style.textAlign === end ? 1 : 0;
 }
 function canTurn(element, options) {
   const view = element.ownerDocument.defaultView;
@@ -119,7 +124,7 @@ function canTurn(element, options) {
   if (setting === "system" && view.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
     return false;
   const { top, bottom, left, right } = element.getBoundingClientRect();
-  const onScreen = bottom > 0 && right > 0 && top < view.innerHeight && left < view.innerWidth;
+  const onScreen = bottom > top && right > left && bottom > 0 && right > 0 && top < view.innerHeight && left < view.innerWidth;
   return onScreen && hasCanvas(element.ownerDocument);
 }
 function hasCanvas(doc) {

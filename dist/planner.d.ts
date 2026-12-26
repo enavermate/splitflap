@@ -1,5 +1,5 @@
-import { B as Board, T as TransitionInput, P as Plan } from './loading-DWeoWpQP.js';
-export { A as AlphabetOption, a as BoardCell, C as CellPlan, D as Direction, E as Easing, b as LOADING_OWN_WORD_MS, c as LOADING_WORDS, d as LOADING_WORD_MS, L as LoadingLength, e as LoadingOptions, S as SplitflapScript, f as SplitflapTransition, g as StaggerOrder, l as loadingPlan } from './loading-DWeoWpQP.js';
+import { B as Board, T as TransitionInput, P as Plan } from './loading-O8rJF8xz.js';
+export { A as AlphabetOption, a as BoardCell, C as CellPlan, D as Direction, E as Easing, b as LOADING_OWN_WORD_MS, c as LOADING_WORDS, d as LOADING_WORD_MS, L as LoadingLength, e as LoadingOptions, S as SplitflapScript, f as SplitflapTransition, g as StaggerOrder, l as loadingPlan } from './loading-O8rJF8xz.js';
 
 declare const DEFAULT_DURATION_MS = 650;
 declare const DEFAULT_STAGGER_MS = 40;
