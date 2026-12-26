@@ -1,6 +1,6 @@
 {
   "name": "@enavermate/splitflap",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Split-flap departure-board text for the web: every letter rolls, flips or flickers into place. A <split-flap> element for HTML, Vue, Svelte and Angular, a React component and a framework-free player",
   "type": "module",
   "main": "./dist/index.cjs",

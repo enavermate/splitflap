@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/enavermate/splitflap/compare/v0.6.0...v0.6.1) — 2026-12-26
+
+### Fixed
+
+- A board made before its element is in the document waits and shows its text once it is there.
+  It used to stay blank and garble the letters of every other board on the page until a reload
+
 ## [0.6.0](https://github.com/enavermate/splitflap/compare/v0.5.0...v0.6.0) — 2026-12-25
 
 ### Added

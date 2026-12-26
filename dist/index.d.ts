@@ -26,6 +26,8 @@ declare class SplitflapBoard {
     private available;
     private requestedWidth;
     private observedHeight;
+    /** The host has no computed style yet (it is outside the document): shown once it has one. */
+    private waiting;
     private resizeFrame;
     private dpr;
     /** Transition of the last plan: the settled look of `flip` (tiles) outlives its plan. */
@@ -59,6 +61,7 @@ declare class SplitflapBoard {
     destroy(): void;
     private now;
     private onFonts;
+    /** Whether the style changed; null when there is none to read, as outside the document. */
     private readStyle;
     /** The style key the canvas context holds now; a resize of the canvas resets the context. */
     private appliedFont;

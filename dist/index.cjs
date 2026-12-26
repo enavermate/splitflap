@@ -1148,6 +1148,8 @@ var SplitflapBoard = class {
   available = Infinity;
   requestedWidth = -1;
   observedHeight = -1;
+  /** The host has no computed style yet (it is outside the document): shown once it has one. */
+  waiting = false;
   resizeFrame = 0;
   dpr = 1;
   /** Transition of the last plan: the settled look of `flip` (tiles) outlives its plan. */
@@ -1212,9 +1214,6 @@ var SplitflapBoard = class {
       verticalAlign: "baseline"
     });
     const view = doc.defaultView;
-    if (view && view.getComputedStyle(host).position === "static") {
-      host.style.position = "relative";
-    }
     this.resizeObserver = typeof ResizeObserver === "undefined" ? null : (
       // A resize can redraw the board and so resize it again: done in the callback, the browser
       // reports a loop. The next frame sees the settled size.
@@ -1276,6 +1275,8 @@ var SplitflapBoard = class {
   show() {
     const { options, shown } = this;
     const restyled = this.readStyle();
+    this.waiting = restyled === null;
+    if (this.waiting) return;
     this.cellWidth = resolveCellWidth(options.transition, options.cellWidth);
     this.textGlyphs = splitGlyphs(shown);
     const remeasured = this.remeasure();
@@ -1300,7 +1301,12 @@ var SplitflapBoard = class {
   /** Re-reads the host's CSS: call after a class or font change the board cannot observe. */
   refresh() {
     if (this.destroyed || this.plain) return;
+    if (this.waiting) {
+      this.show();
+      return;
+    }
     const restyled = this.readStyle();
+    if (restyled === null) return;
     if (this.remeasure() || restyled) this.restyled();
   }
   destroy() {
@@ -1327,10 +1333,13 @@ var SplitflapBoard = class {
   }
   onFonts = () => this.refresh();
   // Style and measurement
+  /** Whether the style changed; null when there is none to read, as outside the document. */
   readStyle() {
     const view = this.host.ownerDocument.defaultView;
-    if (!view) return false;
+    if (!view) return null;
     const cs = view.getComputedStyle(this.host);
+    if (!cs.fontSize) return null;
+    if (cs.position === "static") this.host.style.position = "relative";
     const font = canvasFont(
       this.ctx,
       `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize}`,
@@ -1449,6 +1458,8 @@ var SplitflapBoard = class {
   }
   onResize() {
     if (this.destroyed) return;
+    if (this.waiting) this.show();
+    if (this.destroyed || this.waiting) return;
     const { width, height } = this.host.getBoundingClientRect();
     if (Math.abs(height - this.observedHeight) > 0.5) {
       const first = this.observedHeight < 0;

@@ -1,7 +1,7 @@
 import {
   ON_TEXT,
   SplitflapBoard
-} from "./chunk-U7HDCSQU.js";
+} from "./chunk-2TL5HKKL.js";
 
 // src/player/turn.ts
 var turnings = /* @__PURE__ */ new WeakMap();
