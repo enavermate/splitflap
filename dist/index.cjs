@@ -939,7 +939,7 @@ function truncatePlan(plan, count, glyph) {
 function playWindow(plan, reduceMotion) {
   if (reduceMotion) return 0;
   let window = plan.totalMs;
-  if (window > 0) {
+  if (window > 0 && !plan.loop) {
     for (const cell of plan.cells) {
       window = Math.max(window, cell.delayMs + cell.durationMs * WIDTH_WINDOW);
     }

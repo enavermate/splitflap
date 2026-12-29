@@ -1,6 +1,6 @@
 import {
   SplitflapBoard
-} from "./chunk-OAZ5OKME.js";
+} from "./chunk-64YIPK2Q.js";
 import "./chunk-KDTKXBNM.js";
 
 // src/element.ts

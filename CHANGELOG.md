@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/enavermate/splitflap/compare/v0.7.0...v0.7.1) — 2026-12-29
+
+### Fixed
+
+- Random loading words turn without a pause: they stood still for a moment at the end of every eighth
+  word, and after that the real text could land from a letter that was not on screen
+
 ## [0.7.0](https://github.com/enavermate/splitflap/compare/v0.6.1...v0.7.0) — 2026-12-26
 
 ### Added
